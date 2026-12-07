@@ -1,0 +1,392 @@
+[
+  {
+    "iso": "ALB",
+    "status": "built",
+    "count": 12
+  },
+  {
+    "iso": "AND",
+    "status": "built",
+    "count": 7
+  },
+  {
+    "iso": "AUT",
+    "status": "built",
+    "count": 9
+  },
+  {
+    "iso": "BLR",
+    "status": "built",
+    "count": 7
+  },
+  {
+    "iso": "BEL",
+    "status": "built",
+    "count": 3
+  },
+  {
+    "iso": "BIH",
+    "status": "built",
+    "count": 3
+  },
+  {
+    "iso": "BGR",
+    "status": "built",
+    "count": 28
+  },
+  {
+    "iso": "HRV",
+    "status": "built",
+    "count": 21
+  },
+  {
+    "iso": "CZE",
+    "status": "built",
+    "count": 14
+  },
+  {
+    "iso": "DNK",
+    "status": "built",
+    "count": 5
+  },
+  {
+    "iso": "EST",
+    "status": "built",
+    "count": 15
+  },
+  {
+    "iso": "FIN",
+    "status": "built",
+    "count": 19
+  },
+  {
+    "iso": "FRA",
+    "status": "built",
+    "count": 13
+  },
+  {
+    "iso": "DEU",
+    "status": "built",
+    "count": 16
+  },
+  {
+    "iso": "GRC",
+    "status": "built",
+    "count": 8
+  },
+  {
+    "iso": "HUN",
+    "status": "built",
+    "count": 19
+  },
+  {
+    "iso": "ISL",
+    "status": "built",
+    "count": 8
+  },
+  {
+    "iso": "IRL",
+    "status": "built",
+    "count": 4
+  },
+  {
+    "iso": "ITA",
+    "status": "built",
+    "count": 5
+  },
+  {
+    "iso": "LVA",
+    "status": "built",
+    "count": 43
+  },
+  {
+    "iso": "LIE",
+    "status": "built",
+    "count": 11
+  },
+  {
+    "iso": "LTU",
+    "status": "built",
+    "count": 10
+  },
+  {
+    "iso": "LUX",
+    "status": "built",
+    "count": 12
+  },
+  {
+    "iso": "MLT",
+    "status": "built",
+    "count": 68
+  },
+  {
+    "iso": "MDA",
+    "status": "built",
+    "count": 37
+  },
+  {
+    "iso": "MCO",
+    "status": "built",
+    "count": 1
+  },
+  {
+    "iso": "MNE",
+    "status": "built",
+    "count": 23
+  },
+  {
+    "iso": "NLD",
+    "status": "built",
+    "count": 12
+  },
+  {
+    "iso": "MKD",
+    "status": "built",
+    "count": 8
+  },
+  {
+    "iso": "NOR",
+    "status": "built",
+    "count": 11
+  },
+  {
+    "iso": "POL",
+    "status": "built",
+    "count": 16
+  },
+  {
+    "iso": "PRT",
+    "status": "built",
+    "count": 20
+  },
+  {
+    "iso": "ROU",
+    "status": "built",
+    "count": 42
+  },
+  {
+    "iso": "RUS",
+    "status": "built",
+    "count": 83
+  },
+  {
+    "iso": "SMR",
+    "status": "built",
+    "count": 9
+  },
+  {
+    "iso": "SRB",
+    "status": "built",
+    "count": 25
+  },
+  {
+    "iso": "SVK",
+    "status": "built",
+    "count": 8
+  },
+  {
+    "iso": "SVN",
+    "status": "built",
+    "count": 2
+  },
+  {
+    "iso": "ESP",
+    "status": "built",
+    "count": 19
+  },
+  {
+    "iso": "SWE",
+    "status": "built",
+    "count": 21
+  },
+  {
+    "iso": "CHE",
+    "status": "built",
+    "count": 26
+  },
+  {
+    "iso": "UKR",
+    "status": "built",
+    "count": 27
+  },
+  {
+    "iso": "GBR",
+    "status": "built",
+    "count": 4
+  },
+  {
+    "iso": "VAT",
+    "status": "unavailable",
+    "reason": "geoBoundaries gbOpen ADM1 returned HTTP 404"
+  },
+  {
+    "iso": "XKX",
+    "status": "built",
+    "count": 7
+  },
+  {
+    "iso": "AFG",
+    "status": "built",
+    "count": 34
+  },
+  {
+    "iso": "ARM",
+    "status": "built",
+    "count": 11
+  },
+  {
+    "iso": "AZE",
+    "status": "built",
+    "count": 2
+  },
+  {
+    "iso": "BGD",
+    "status": "built",
+    "count": 8
+  },
+  {
+    "iso": "BTN",
+    "status": "built",
+    "count": 20
+  },
+  {
+    "iso": "BRN",
+    "status": "built",
+    "count": 4
+  },
+  {
+    "iso": "KHM",
+    "status": "built",
+    "count": 25
+  },
+  {
+    "iso": "CHN",
+    "status": "built",
+    "count": 34
+  },
+  {
+    "iso": "GEO",
+    "status": "built",
+    "count": 12
+  },
+  {
+    "iso": "IND",
+    "status": "built",
+    "count": 36
+  },
+  {
+    "iso": "IDN",
+    "status": "built",
+    "count": 34
+  },
+  {
+    "iso": "JPN",
+    "status": "built",
+    "count": 47
+  },
+  {
+    "iso": "KAZ",
+    "status": "built",
+    "count": 16
+  },
+  {
+    "iso": "PRK",
+    "status": "built",
+    "count": 11
+  },
+  {
+    "iso": "KOR",
+    "status": "built",
+    "count": 17
+  },
+  {
+    "iso": "KGZ",
+    "status": "built",
+    "count": 7
+  },
+  {
+    "iso": "LAO",
+    "status": "built",
+    "count": 18
+  },
+  {
+    "iso": "MYS",
+    "status": "built",
+    "count": 16
+  },
+  {
+    "iso": "MDV",
+    "status": "built",
+    "count": 21
+  },
+  {
+    "iso": "MNG",
+    "status": "built",
+    "count": 22
+  },
+  {
+    "iso": "MMR",
+    "status": "built",
+    "count": 14
+  },
+  {
+    "iso": "NPL",
+    "status": "built",
+    "count": 7
+  },
+  {
+    "iso": "PAK",
+    "status": "built",
+    "count": 7
+  },
+  {
+    "iso": "PHL",
+    "status": "built",
+    "count": 17
+  },
+  {
+    "iso": "SGP",
+    "status": "built",
+    "count": 5
+  },
+  {
+    "iso": "LKA",
+    "status": "built",
+    "count": 9
+  },
+  {
+    "iso": "TJK",
+    "status": "built",
+    "count": 5
+  },
+  {
+    "iso": "THA",
+    "status": "built",
+    "count": 77
+  },
+  {
+    "iso": "TLS",
+    "status": "built",
+    "count": 13
+  },
+  {
+    "iso": "TKM",
+    "status": "built",
+    "count": 5
+  },
+  {
+    "iso": "UZB",
+    "status": "built",
+    "count": 14
+  },
+  {
+    "iso": "VNM",
+    "status": "built",
+    "count": 64
+  },
+  {
+    "iso": "TWN",
+    "status": "built",
+    "count": 22
+  }
+]

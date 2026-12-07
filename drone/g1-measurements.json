@@ -1,0 +1,27 @@
+{
+  "correctness": {
+    "countries": 196,
+    "cities": 1318,
+    "unchangedFindings": 1484,
+    "cityParentFindings": 30
+  },
+  "walls": {
+    "live": 60,
+    "walls": 48,
+    "maxBatchMs": 0.4056000000000495,
+    "maxOps": 1,
+    "heightSamples": 427,
+    "maxVerticesPerJob": 7,
+    "visibleHeight": 120
+  },
+  "streaming": {
+    "requests": 24,
+    "perServer": 8,
+    "cacheMiB": 256,
+    "overflowMiB": 64,
+    "movementCancellation": false,
+    "dynamicSSE": false,
+    "preload": false
+  },
+  "limitations": "Node/Cesium/DOM adapters; actual terrain, translucency, GPU, tile decoding and causal ground-quality comparison require a real browser."
+}

@@ -1,0 +1,101 @@
+#hud-dock{display:contents}
+#notice-stack{position:absolute;top:112px;left:50%;transform:translateX(-50%);z-index:40;width:min(420px,calc(100% - 24px));pointer-events:none}
+#notice-stack .box{position:relative;padding:10px;margin-bottom:6px;line-height:1.6;overflow-wrap:anywhere}
+@media(max-width:650px),(pointer:coarse){
+  #hud-dock{position:absolute;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-content:start;top:112px;left:8px;right:8px;bottom:calc(190px + env(safe-area-inset-bottom));overflow:auto;overscroll-behavior:contain}
+  #hud-dock>.box,#hud-dock>#tools{position:static;transform:none;width:auto;max-width:none;min-width:0;max-height:none;margin:0;box-sizing:border-box;font-size:11px;padding:8px}
+  #hud-dock>#tools,#hud-dock>#reg-card,#hud-dock>#credits{grid-column:1/-1}
+  #hud-dock>#tools{padding:0}
+  #hud-dock>#minimap{width:110px;height:110px;justify-self:center}
+  #hud-dock>#altimeter{display:block}
+  #altitude-track{height:45px}
+  #debug-hint{display:none}
+  #hud-dock>#reg-card{overflow:visible;font-size:13px}
+  #hud-dock>#credits{font-size:10px}
+  .panel{box-sizing:border-box;top:8px;bottom:calc(190px + env(safe-area-inset-bottom));left:8px;right:8px;transform:none;width:auto;max-height:none;overscroll-behavior:contain}
+  #place{box-sizing:border-box;max-height:62px;overflow:auto;width:calc(100% - 16px);font-size:14px}
+  #toast{max-width:calc(100% - 32px);white-space:normal;pointer-events:none;z-index:3}
+  #joystick,#lookpad{bottom:calc(22px + env(safe-area-inset-bottom))}
+  #touch-rise,#touch-fall{bottom:calc(147px + env(safe-area-inset-bottom))}
+  #notice-stack{top:8px}
+}
+@media(max-height:450px) and (pointer:coarse){
+  #hud-dock{top:8px}
+  #place,#compass{display:none}
+}
+
+#coordinates{display:block;box-sizing:border-box;width:100%;max-width:230px;min-width:0;background:#101a26;color:white;border:1px solid #ffffff55;border-radius:4px;padding:4px;user-select:text;font:12px monospace}
+#hud label{font:11px system-ui}
+
+/* Photo mode leaves Cesium's built-in map attribution visible. */
+body.photo-mode > :not(#c):not(#shadow):not(#photo-exit){visibility:hidden!important;pointer-events:none!important}
+body.photo-mode .plabel{visibility:hidden!important;pointer-events:none!important}
+#photo-exit{display:none;position:absolute;bottom:12px;left:12px;z-index:50}
+@media(pointer:coarse){body.photo-mode #photo-exit{display:block}}
+#tools button{overflow-wrap:anywhere}
+:focus-visible{outline:3px solid #ffe082!important;outline-offset:3px}
+.plabel{font-size:calc(15px * var(--label-scale,1))}
+.plabel.gname{font-size:calc(17px * var(--label-scale,1))}
+.plabel.big{font-size:calc(19px * var(--label-scale,1) * var(--alt-scale,1))}
+.plabel.tp{font-size:calc(13px * var(--label-scale,1))}
+body.reduce-motion *,body.reduce-motion *::before,body.reduce-motion *::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}
+body.photo-mode #photo-exit{display:block}
+@media(min-width:651px) and (pointer:fine){#reg-card{top:390px}}
+
+/* Keep tools, the expandable legend and the card in one non-overlapping flow. */
+#tools-rail{position:absolute;top:14px;right:14px;width:min(300px,calc(100vw - 28px));max-height:calc(100vh - 310px);overflow:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:8px;padding:4px;box-sizing:border-box}
+#tools-rail #tools,#tools-rail #legend,#tools-rail #reg-card,#tools-rail .legend-toggle{position:static;transform:none;width:100%;min-width:0;max-width:none;max-height:none;box-sizing:border-box;flex-shrink:0}
+#tools-rail #legend{background:none;border:0;box-shadow:none;padding:8px;font-size:12px}
+#tools-rail #reg-card{overflow:visible}
+.legend-toggle summary{cursor:pointer;padding:8px 10px;font-size:13px}
+.panel{z-index:25;box-sizing:border-box;max-height:calc(100vh - 32px)}
+@media(max-width:650px),(pointer:coarse){
+  #hud-dock>#tools-rail{position:static;grid-column:1/-1;width:auto;max-height:none;overflow:visible;padding:4px}
+  #tools-rail #tools{padding:0}
+  #tools-rail #legend{font-size:11px}
+  .panel{max-height:none}
+}
+
+/* Country picker fits the existing scrollable teleport dialog at phone width. */
+#country-picker{box-sizing:border-box;width:100%;min-width:0;padding:8px;margin-bottom:8px;background:#24394b;color:white}
+#country-fly{width:100%;margin-bottom:12px}
+
+
+#country-search{box-sizing:border-box;width:100%;min-width:0;padding:8px;background:#24394b;color:white;border:1px solid #9cb1c5;border-radius:6px}
+#country-search-status:empty{display:none}
+#country-fly:disabled{opacity:.55;cursor:default}
+
+#visible-countries{display:grid;grid-template-columns:1fr 1fr;gap:5px;max-height:200px;overflow:auto}#visible-countries button{text-align:right}#visible-countries .country-ticked{color:#7dffa4;border-color:#45d977;background:#16422b}#visible-country-search{box-sizing:border-box;width:100%}#restore-overlays{position:fixed;left:8px;top:8px;z-index:100;opacity:.4;padding:4px 8px}.hide-all> :not(#c):not(#restore-overlays):not(script){display:none!important}.hide-all #c .cesium-viewer-bottom,.hide-all #c .cesium-viewer-toolbar{visibility:hidden!important}
+
+/* Desktop layout (18 Nov): one panel per place, no overlaps.
+   Left, top to bottom: map key (#map-key) ... visits, F3 hint, minimap, sources button.
+   Right: tools + legend on top, altimeter and readout at the bottom. Centre: place name, compass, keys. */
+@media(min-width:651px) and (pointer:fine){
+  #credits{top:auto;bottom:14px;left:14px;max-width:250px}
+  #minimap{bottom:58px;left:14px}
+  #debug-hint{bottom:248px!important;left:14px!important}
+  #visits{bottom:281px;left:14px}
+  #tools-rail{max-height:calc(100vh - 350px)}
+}
+/* Sources fold into one line; click to open (Cesium's own credit bar stays visible at the bottom). */
+.credits-toggle{display:block;width:100%;margin:0 0 4px;padding:2px 0;background:none;border:0;color:#9cd2ff;font:600 12px system-ui;text-align:left;cursor:pointer}
+#credits.credits-closed{max-height:1.6em;overflow:hidden;padding-top:5px;padding-bottom:5px}
+
+/* Saved points (أماكني). */
+.plabel.pin{background:#ffd54f;color:#1b1b1b;font-weight:800;border:2px solid #1b1b1b;text-shadow:none;z-index:3}
+#pin-form{display:flex;gap:6px;margin:8px 0}#pin-name{flex:1;min-width:0;box-sizing:border-box;padding:8px;background:#24394b;color:#fff;border:1px solid #9cb1c5;border-radius:6px}
+#pin-status:empty{display:none}#pin-status{font-size:12px;color:#ffe082;margin:4px 0}
+.pin-row{display:flex;align-items:center;gap:6px;padding:6px 0;border-top:1px solid #ffffff22}.pin-row .pin-text{flex:1;min-width:0;overflow-wrap:anywhere}.pin-row small{display:block;opacity:.7;font-size:11px}
+#city-tour-search{box-sizing:border-box;width:100%;padding:8px;background:#24394b;color:#fff;border:1px solid #9cb1c5;border-radius:6px}
+#city-tour-results button{display:block;width:100%;margin:4px 0;text-align:right}#city-tour-status:empty{display:none}#city-tour-status{font-size:12px;color:#ffe082}
+.tour-text{cursor:pointer;text-decoration:underline dotted}.nav-box button[hidden]{display:none}
+.tour-list{display:flex;flex-direction:column;gap:4px;margin-top:6px;pointer-events:auto}.tour-list[hidden]{display:none}
+.tour-list button{text-align:right;padding:4px 8px}.tour-list .tour-current{outline:2px solid #ffe082}
+#hud{max-width:290px;box-sizing:border-box}.nav-box{flex-wrap:wrap}.nav-box>span:not(.nav-arrow){flex:1 1 150px;min-width:0;overflow-wrap:anywhere}
+#nav-dock{position:fixed;left:50%;transform:translateX(-50%);bottom:100px;z-index:7;display:flex;flex-direction:column-reverse;gap:6px;width:min(440px,calc(100vw - 24px));pointer-events:none}
+#nav-dock>.box{position:relative;margin:0;padding:8px 10px;border-top:1px solid #ffffff26}
+#nav-dock .tour-list{max-height:40vh;overflow:auto}
+@media(max-width:650px),(pointer:coarse){#nav-dock{bottom:calc(200px + env(safe-area-inset-bottom))}}
+.tour-info{pointer-events:auto;max-height:32vh;overflow:auto;line-height:1.6;font-size:13px}.tour-info[hidden]{display:none}
+.tour-info p{margin:4px 0}.tour-info .tour-desc{color:#ffe082}.tour-info a{color:#9cd2ff}
+.tour-info.tour-info-open{max-height:55vh}.tour-info .tour-more{margin-top:4px}.tour-info .tour-src{display:block;opacity:.6;font-size:11px;margin-top:6px}

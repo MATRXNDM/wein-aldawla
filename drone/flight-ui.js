@@ -1,0 +1,206 @@
+﻿// UI state is bounded; map redraws and the single shadow update run at most 5 Hz.
+const motionPreference = matchMedia("(prefers-reduced-motion: reduce)");
+const prefs = { invertMouseY: false, labelSize: "normal", reduceMotion: motionPreference.matches, sensitivity: 1, speed: 1, cityNames: true, officialNames: true, transportNames: true, tint: true, helpSeen: false, nightMode: false, mapScale: false, mapRotate: false, cameraDistance: 1 };
+try {
+  const saved = JSON.parse(localStorage.getItem('drone-prefs') || '{}');
+  if (['small','normal','large'].includes(saved.labelSize)) prefs.labelSize = saved.labelSize;
+  for (const k of Object.keys(prefs)) {
+    if (typeof prefs[k] === 'boolean' && typeof saved[k] === 'boolean') prefs[k] = saved[k];
+  }
+  for (const [k,min,max] of [['sensitivity',.3,3],['speed',.5,3],['cameraDistance',.25,4]]) if (Number.isFinite(saved[k])) prefs[k] = Math.max(min,Math.min(max,saved[k]));
+} catch (_) {}
+const coarse = matchMedia('(pointer: coarse)').matches;
+const touch = { f:0, s:0, u:0 };
+const startPoint = {...st};
+let flight = null, cardTimer = 0, provinceData = {}, uiTime = -Infinity, miniPaths = [];
+fetch('../info/prov-data.json').then(r => { if (!r.ok) throw Error(r.status); return r.json(); }).then(async data => {
+  await whenVisible();
+  provinceData = data;
+  if (!$('reg-card').hidden) renderRegionCard();
+}).catch(err => console.warn('Governorate information unavailable:', err));
+let cardRegion = null, cardFactLimit = 2;
+function renderRegionCard() {
+  const box = $('reg-card'); box.replaceChildren();
+  if (!cardRegion) return;
+  const p = cardRegion.properties, d = provinceData[p.key];
+  const name = document.createElement('strong'); name.textContent = p.ar + (p.arMissing ? ' *' : ''); box.append(name);
+  if (!d) return;
+  const country = document.createElement('p'); country.textContent = COUNTRY[p.iso] || ''; box.append(country);
+  if (d.cap) { const cap = document.createElement('p'); cap.textContent = 'مركز المحافظة: ' + d.cap; box.append(cap); }
+  const facts = document.createElement('ul');
+  (Array.isArray(d.f) ? d.f : []).filter(f => typeof f === 'string').slice(0,cardFactLimit).forEach(f => { const li = document.createElement('li'); li.textContent = f; facts.append(li); }); box.append(facts);
+}
+function showRegionCard(region = here.reg, factLimit = 2) {
+  cardRegion = region; cardFactLimit = factLimit;
+  clearVisibleTimeout(cardTimer); renderRegionCard(); $('reg-card').hidden = !region;
+  if (region) cardTimer = visibleTimeout(() => $('reg-card').hidden = true,8000);
+}
+function toggleInfo() { if ($('reg-card').hidden) showRegionCard(); else { clearVisibleTimeout(cardTimer); $('reg-card').hidden = true; } }
+const panelIds = ['teleport-panel','settings-panel','help-panel','search-panel','facility-panel'];
+function panelOpen() { for(const id of panelIds)if(!$(id).hidden)return true;return false; }
+const touchResets = [];
+function resetInput() { touchResets.forEach(reset => reset()); keys.clear(); boost.clear(); lastTap.clear(); syncBoostBadge(); touch.f = touch.s = touch.u = 0; vel.f = vel.s = vel.u = 0; $('stick').style.transform = ''; }
+let panelReturnFocus = null;
+function closePanels(restore = true) {
+  const wasOpen = panelOpen();
+  panelIds.forEach(id => $(id).hidden = true);
+  if (restore && wasOpen) {
+    const target = panelReturnFocus; panelReturnFocus = null;
+    if (target?.isConnected && target.matches('button,input,select,textarea,a[href],[tabindex]') && target.getClientRects().length) target.focus();
+    else $('teleport-button').focus();
+  }
+}
+function togglePanel(id) { if(prefs.hideAll)return;const open = $(id).hidden; if (open && !panelOpen()) panelReturnFocus = document.activeElement; closePanels(!open); if (open) { document.exitPointerLock?.(); resetInput(); $(id).hidden = false; $(id).querySelector('button').focus(); } }
+const shortcuts = { KeyI:toggleInfo, KeyT:() => togglePanel('teleport-panel'), KeyO:() => togglePanel('settings-panel'), KeyR:() => flyTo(startPoint) };
+$('teleport-button').onclick = shortcuts.KeyT; $('settings-button').onclick = shortcuts.KeyO;
+$('info-button').onclick = toggleInfo; $('home-button').onclick = shortcuts.KeyR;
+document.querySelectorAll('[data-close]').forEach(b => b.onclick = closePanels);
+for (const k of Object.keys(prefs)) {
+  const input = $(k), isBool = typeof prefs[k] === 'boolean', isChoice = k === 'labelSize';
+  if (!input) continue;
+  if (isBool) input.checked = prefs[k]; else { input.value = prefs[k]; if (!isChoice) $(k+'-value').textContent = prefs[k]+'×'; }
+  input.addEventListener('input', () => {
+    prefs[k] = isBool ? input.checked : isChoice ? input.value : Number(input.value);
+    if (!isBool && !isChoice) $(k+'-value').textContent = prefs[k]+'×';
+    if (k === 'labelSize' || k === 'reduceMotion') applyComfort();
+    if (k === 'officialNames') OFFICIAL.forEach(b => { if (b.entity) b.entity.show = prefs.officialNames; });
+    try { localStorage.setItem('drone-prefs',JSON.stringify(prefs)); } catch (_) {}
+  });
+}
+function labelEnabled(L) {
+  if(L.p.kind==='pin')return !prefs.hideAll;   // saved points: not tied to a ticked country
+  if(prefs.hideAll||!countrySelected(L.iso||placeCountry(L.p)))return false;
+  const k=L.p.kind;
+  // Switched off with "−" (regions-runtime.js): its name goes too.
+  if(k==='govname'&&regionHidden(L.region?.properties.key))return false;
+  if((k==='city'||k==='town')&&regionHidden(L.p.key||(L.p.wikidata?'point:'+L.p.wikidata:L.p.region+'~'+L.p.en),L.p.region||L.p.gov))return false;
+  // Only the lowest switched-on level is written on the map; the levels above it are in the side key (#map-key).
+  if(k==='country')return prefs.countryLayer&&!prefs.governorateLayer&&!prefs.citiesLayer;
+  if(k==='govname')return prefs.governorateLayer&&!prefs.citiesLayer;
+  if(k==='city'||k==='town')return prefs.citiesLayer;   // the cities switch shows their names too
+  if(k==='airport'||k==='port'||k==='train')return prefs.transportNames;
+  return prefs.officialNames;
+}
+function flyTo(target) {
+  if (!target || !Number.isFinite(target.lon) || !Number.isFinite(target.lat) || !Number.isFinite(target.h) ||
+      Math.abs(target.lon)>180 || Math.abs(target.lat)>90 || target.h<25 || target.h>3000000) return false;
+  closePanels(); document.exitPointerLock?.(); resetInput();
+  const from = {...st}; from.heading = Math.atan2(Math.sin(st.heading),Math.cos(st.heading));
+  flight = { from, to: {...target, heading:Number.isFinite(target.heading)?target.heading:0, look:Number.isFinite(target.look)?target.look:-.32}, time:performance.now() };
+  return true;
+}
+function advanceFlight(now) {
+  if (!flight) return;
+  if (!Number.isFinite(now)) return;
+  const t = Math.max(0,Math.min(1,(now-flight.time)/(flight.duration || 1500))), a = t*t*(3-2*t);
+  st.lon=flight.from.lon+(flight.to.lon-flight.from.lon)*a;
+  st.lat=flight.from.lat+(flight.to.lat-flight.from.lat)*a;
+  st.h=flight.from.h+(flight.to.h-flight.from.h)*a;
+  st.heading=flight.from.heading+(flight.to.heading-flight.from.heading)*a;
+  st.look=flight.from.look+(flight.to.look-flight.from.look)*a;
+  aim.heading = st.heading; aim.look = st.look;
+  if (t === 1) { flight = null; sampleT = 1; updatePlace(); }
+}
+let mapProject = null, mapPixelsPerKm = 0;
+function initNavigation() {
+  const list = $('destinations'); list.replaceChildren();
+  appendRegionDestinations(list);
+  initCountryPicker();
+}
+function setMinimapCountry(iso) {
+  if (iso === minimapCountry || !countryRegions.has(iso)) return;
+  minimapCountry = iso;
+  const features = countryRegions.get(iso);
+  $('minimap').setAttribute('aria-label','خريطة محافظات ' + COUNTRY[iso] + ' ومكان الدرون');
+  const bounds = features.reduce((b,f) => [Math.min(b[0],f.bb[0]),Math.min(b[1],f.bb[1]),Math.max(b[2],f.bb[2]),Math.max(b[3],f.bb[3])],[180,90,-180,-90]);
+  const cos = Math.cos((bounds[1]+bounds[3])/2*Math.PI/180), scale = 328/Math.max((bounds[2]-bounds[0])*cos,bounds[3]-bounds[1]);
+  mapPixelsPerKm = scale / 111.32;
+  mapProject = (lon,lat) => [180+(lon-(bounds[0]+bounds[2])/2)*cos*scale,180-(lat-(bounds[1]+bounds[3])/2)*scale];
+  miniPaths = features.map(f => {
+    const path = new Path2D();
+    polysOf(f.geometry).forEach(poly => poly.forEach(r => { r.forEach(([lon,lat],i) => { const [x,y] = mapProject(lon,lat); if (i) path.lineTo(x,y); else path.moveTo(x,y); }); path.closePath(); }));
+    return {f,path};
+  });
+}
+const compassNames = ['ش','ق','ج','غ'];
+for (let deg=-360;deg<=720;deg+=30) {
+  const mark = document.createElement('span'); mark.style.left = (deg*2)+'px';
+  mark.textContent = deg%90 === 0 ? compassNames[((deg/90)%4+4)%4] : '·'; $('compass-track').append(mark);
+}
+const shadowScratch = { ground:new Cesium.Cartographic(), pos:new Cesium.Cartesian3(), delta:new Cesium.Cartesian3(), screen:new Cesium.Cartesian2() };
+let groundSampleTime=-Infinity, groundSampleValue=null;
+function sampleGroundHeight(now){
+  if(now-groundSampleTime>=200){
+    groundSampleTime=now;
+    const g=tiles && tiles.getHeight(Cesium.Cartographic.fromDegrees(st.lon,st.lat,0,shadowScratch.ground),scene);
+    groundSampleValue=Number.isFinite(g)&&g>-450&&g<2850?g:null;
+  }
+  return groundSampleValue;
+}
+function updateNavigation(now) {
+  if (document.hidden) return;
+  if (now-uiTime < 200) return; uiTime = now;
+  const heading = ((st.heading*180/Math.PI)%360+360)%360;
+  $('compass-track').style.transform = `translateX(${-heading*2}px)`;
+  const canvas = $('minimap'), ctx = canvas.getContext('2d');
+  ctx.setTransform(canvas.width/360,0,0,canvas.height/360,0,0); ctx.clearRect(0,0,360,360);
+  const mapAngle = prefs.mapRotate ? -st.heading : 0, mapFit = prefs.mapRotate ? Math.SQRT1_2 : 1;
+  ctx.save(); ctx.translate(180,180); ctx.rotate(mapAngle); ctx.scale(mapFit,mapFit); ctx.translate(-180,-180);
+  for (const {f,path} of miniPaths) {
+    if(!countrySelected(f.properties.iso)||!prefs.governorateLayer)continue;
+    ctx.strokeStyle = f.color.toCssColorString(); ctx.lineWidth = 2;
+    const visited = visitedRegions.has(f.properties.key);
+    if (f === here.reg || visited) { ctx.fillStyle = f.color.withAlpha(f === here.reg ? (visited ? .38 : .25) : .18).toCssColorString(); ctx.fill(path,'evenodd'); } ctx.stroke(path);
+  }
+  ctx.restore();
+  if (mapProject) {
+    let [x,y] = mapProject(st.lon,st.lat);
+    const dx=x-180, dy=y-180;
+    x=180+mapFit*(dx*Math.cos(mapAngle)-dy*Math.sin(mapAngle));
+    y=180+mapFit*(dx*Math.sin(mapAngle)+dy*Math.cos(mapAngle));
+    const outside = x<10 || x>350 || y<10 || y>350;
+    x=Math.max(10,Math.min(350,x)); y=Math.max(10,Math.min(350,y));
+    ctx.save(); ctx.translate(x,y); ctx.rotate(st.heading+mapAngle); ctx.beginPath(); ctx.moveTo(0,-11); ctx.lineTo(8,9); ctx.lineTo(0,5); ctx.lineTo(-8,9); ctx.closePath(); ctx.fillStyle=outside?'#ffd54f':'white'; ctx.fill(); ctx.strokeStyle='#000';ctx.stroke();ctx.restore();
+  }
+  ctx.fillStyle='white'; ctx.font='22px system-ui'; ctx.textAlign='center';
+  ctx.fillText('ش',180+155*Math.sin(mapAngle),180-155*Math.cos(mapAngle));
+  if (prefs.mapScale && mapPixelsPerKm) {
+    // Approximate scale at the projection's central latitude, in logical canvas pixels.
+    const px=mapPixelsPerKm*mapFit, raw=90/px, power=10**Math.floor(Math.log10(raw));
+    const km=([5,2,1].find(n => n*power<=raw) || 1)*power, width=km*px;
+    ctx.fillStyle='#101a26dd';ctx.fillRect(10,308,Math.max(150,width+20),44);
+    ctx.strokeStyle='white';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(20,332);ctx.lineTo(20,340);ctx.lineTo(20+width,340);ctx.lineTo(20+width,332);ctx.stroke();
+    ctx.textAlign='left';ctx.font='20px system-ui';ctx.fillStyle='white';ctx.fillText(km.toLocaleString('ar')+' كم تقريباً',20,329);
+  }
+  // Keep selected coordinates stable for copying.
+  if (document.activeElement !== $('coordinates')) $('coordinates').value = st.lat.toFixed(5)+', '+st.lon.toFixed(5);
+  const shadow = $('shadow');
+  // Never project a guessed ground height: hide the shadow until a tile supplies it.
+  const g = sampleGroundHeight(now);
+  if (!Number.isFinite(g) || g < -450 || g > 2850 || st.h-g >= 600 || st.h-g < 0 || flight) { shadow.style.display='none'; return; }
+  const pos = Cesium.Cartesian3.fromDegrees(st.lon,st.lat,g+.5,undefined,shadowScratch.pos);
+  const delta = Cesium.Cartesian3.subtract(pos,viewer.camera.positionWC,shadowScratch.delta);
+  const screen = Cesium.Cartesian3.dot(delta,viewer.camera.directionWC)>0 && toWin(scene,pos,shadowScratch.screen);
+  if (!screen || screen.x<0 || screen.y<0 || screen.x>scene.canvas.clientWidth || screen.y>scene.canvas.clientHeight) { shadow.style.display='none'; return; }
+  shadow.style.display='block'; shadow.style.opacity=String(.8*(1-(st.h-g)/600));
+  shadow.style.transform=`translate(${screen.x}px,${screen.y}px) translate(-50%,-50%)`;
+}
+if (coarse) {
+  function bindDrag(el,move,end,control) {
+    let id = null;
+    el.addEventListener('pointerdown',e => { if (id !== null || document.hidden || photoMode || panelOpen() || flight) return; e.preventDefault(); id=e.pointerId;el.setPointerCapture(id);if(control)pressMovement(control);move(e,true); });
+    el.addEventListener('pointermove',e => { if(e.pointerId===id) move(e,false); });
+    const finish = e => { if(e.pointerId===id) { id=null;if(control)releaseMovement(control,e.type !== 'pointerup');end(); } };
+    touchResets.push(() => { const old=id; id=null; if(old !== null && el.hasPointerCapture(old))el.releasePointerCapture(old); end(); });
+    for(const event of ['pointerup','pointercancel','lostpointercapture']) el.addEventListener(event,finish);
+  }
+  bindDrag($('joystick'),e => {
+    const b=$('joystick').getBoundingClientRect();let x=(e.clientX-b.left-b.width/2)/40,y=(e.clientY-b.top-b.height/2)/40;
+    const length=Math.max(1,Math.hypot(x,y));x/=length;y/=length;touch.s=x;touch.f=-y;$('stick').style.transform=`translate(${x*36}px,${y*36}px)`;
+  },()=>{touch.s=touch.f=0;$('stick').style.transform='';},'TouchMove');
+  let lx=0,ly=0;
+  bindDrag($('lookpad'),(e,first)=>{if(!first && !flight && !panelOpen()){st.heading+=(e.clientX-lx)*.006*prefs.sensitivity;st.look=Math.max(-1.55,Math.min(-.05,st.look-(e.clientY-ly)*.004*prefs.sensitivity));aim.heading=st.heading;aim.look=st.look;}lx=e.clientX;ly=e.clientY;},()=>{});
+  bindDrag($('touch-rise'),()=>{},()=>{},'TouchRise');bindDrag($('touch-fall'),()=>{},()=>{},'TouchFall');
+  addEventListener('blur',resetInput);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)resetInput();});
+}

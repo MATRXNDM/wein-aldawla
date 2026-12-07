@@ -1,0 +1,236 @@
+// Owns map loading, place labels, building tints and location borders/toasts.
+// Definitions only: flight.js starts loading after every helper is ready.
+async function loadMapData() {
+  await whenVisible();
+  if (typeof window.CESIUM_TOKEN !== 'string' || !window.CESIUM_TOKEN.trim()) {
+    showLoadFailure('مفتاح الخريطة مو موجود؛ ما قدرنا نحمّل المنظر.'); return;
+  }
+  try { tiles = await Cesium.createGooglePhotorealistic3DTileset(); }
+  catch (err) {
+    showLoadFailure('ما قدرنا نحمّل بلاطات الخريطة؛ تأكّد من الاتصال وصلاحية مفتاح الخريطة وحدّث الصفحة.');
+    throw err;
+  }
+  await whenVisible();
+  // a bit less detail far away and fewer tile requests: much smoother flight, the view stays sharp up close
+  tiles.maximumScreenSpaceError = 24;
+  tiles.dynamicScreenSpaceError = false;
+  tiles.dynamicScreenSpaceErrorFactor = 10;   // default 24 melts the tiles toward the horizon when flying low
+  tiles.foveatedScreenSpaceError = true;
+  tiles.foveatedConeSize = 0.3;
+  tiles.foveatedTimeDelay = 0.6;   // edge tiles wait until the camera settles (default 0.2 s)   // the priority cone covers the ground under the drone, not just the screen centre
+  tiles.cullRequestsWhileMoving = false;
+  tiles.cullRequestsWhileMovingMultiplier = 120;
+  tiles.preloadFlightDestinations = false;
+  tiles.preloadWhenHidden = false;
+  // 1 GB kept in memory (the NVIDIA card has 4 GB): places already seen this session are not downloaded again.
+  tiles.cacheBytes = 1024 * 1024 * 1024;
+  tiles.maximumCacheOverflowBytes = 256 * 1024 * 1024;
+  scene.primitives.add(tiles);
+  tiles.tileFailed.addEventListener(() => showLoadFailure('في أجزاء من الخريطة ما تحمّلت؛ تأكّد من الاتصال وصلاحية المفتاح. رح نكمّل بالأجزاء المتاحة.'));
+  // Reveal only after selected tile content has reached a completed render.
+  let tileSeen = false;
+  const stopTileWatch = tiles.tileVisible.addEventListener(tile => { if (tile.content) tileSeen = true; });
+  const stopRenderWatch = scene.postRender.addEventListener(() => {
+    if (document.hidden || !tileSeen) return;
+    $('loading').classList.add('done'); stopTileWatch(); stopRenderWatch();
+    showFirstHelp();
+  });
+  if (OPT.has("bare")) return;
+  await initNavigation();
+  initVisitInfo();initMissions();
+}
+
+// Index once; location checks and white borders visit only the current governorate.
+const selectedPlaceData=new Map(),selectedCityLoads=new Map(),selectedCityReady=new Set();
+let cityDataTail=Promise.resolve();
+async function loadSelectedPlaces(iso,signal){
+ const row=lazyCountries.get(iso);if(!row?.placesFile||!countrySelected(iso))return;
+ const response=await fetch(row.placesFile,{signal});if(!response.ok)throw Error('Places unavailable');
+ const data=await response.json();
+ if(signal?.aborted||!countrySelected(iso))throw new DOMException('Cancelled','AbortError');
+ selectedPlaceData.set(iso,data);
+ const icons={airport:'✈',port:'⚓',train:'🚆'};
+ await eachSlice(data.places.concat(data.transport),p=>{
+  if(!countrySelected(iso))return;
+  const name=sourcePlaceName(p);if(!name)return;
+  addPlaceLabel({iso,p,bg:p.kind==='city'&&p.region?cityNameBackground(p.region):undefined,text:(icons[p.kind]||'')+' '+name,className:'plabel '+(icons[p.kind]?'tp '+p.kind:'big'),pos:Cesium.Cartesian3.fromDegrees(p.c[0],p.c[1],700),max:50000});
+ },signal);
+ if(!OPT.has('noofficial'))await eachSlice(data.official,o=>{
+  if(!countrySelected(iso))return;
+  const col=Cesium.Color.fromCssColorString(o.kind==='embassy'?'#3d8bff':'#f2b233');
+  const L=addPlaceLabel({iso,p:o,text:sourcePlaceName(o),className:'plabel tp '+(o.kind==='embassy'?'emb':'gov'),pos:null,max:3500,near:0});
+  if(L)OFFICIAL.push({o,col,L,done:false});
+ },signal);
+ await refreshSelectedSearch();
+}
+async function loadSelectedCities(iso,signal){
+ if(!countrySelected(iso)||!prefs.citiesLayer||selectedCityReady.has(iso))return;
+ if(selectedCityLoads.has(iso))return selectedCityLoads.get(iso).promise;
+ const controller=new AbortController(),abort=()=>controller.abort();signal?.addEventListener('abort',abort,{once:true});
+ const promise=cityDataTail.catch(()=>{}).then(async()=>{
+  const features=[];
+  for(const url of lazyCountries.get(iso)?.cityFiles||[]){
+   if(!countrySelected(iso)||controller.signal.aborted)throw new DOMException('Cancelled','AbortError');
+   const response=await fetch(url,{signal:controller.signal});if(!response.ok)throw Error('Cities unavailable');
+   features.push(...(await response.json()).features);await new Promise(resolve=>setTimeout(resolve,0));
+  }
+  if(!countrySelected(iso)||controller.signal.aborted)throw new DOMException('Cancelled','AbortError');
+  await workerGeometry('cities',{iso,features}).catch(()=>{});
+  await eachSlice(features,f=>{
+   if(!countrySelected(iso))return;
+   f.bb=bboxOf(f.geometry);const p=f.properties,key=p.region;
+   if(!citiesByRegion.has(key))citiesByRegion.set(key,[]);citiesByRegion.get(key).push(f);CITY.push(f);
+   const name=sourcePlaceName(p);if(name)addPlaceLabel({iso,p:{...p,kind:'city'},text:name,className:'plabel big',bg:cityNameBackground(p.region||p.gov),pos:Cesium.Cartesian3.fromDegrees(...(p.anchor||p.c),700),max:50000});   // anchor: the town itself (make-city-anchors.mjs)
+  },controller.signal);
+  if(countrySelected(iso)){selectedCityReady.add(iso);cityLocationIndexes.clear();await refreshSelectedSearch();borderQueryTime=-Infinity;}
+ });
+ cityDataTail=promise;
+ selectedCityLoads.set(iso,{controller,promise});
+ try{return await promise;}finally{signal?.removeEventListener('abort',abort);selectedCityLoads.delete(iso);}
+}
+async function refreshSelectedSearch(){
+ const data=[...selectedPlaceData].filter(([iso])=>countrySelected(iso)).map(([,data])=>data);
+ await initSearch(data.flatMap(d=>d.places),data.flatMap(d=>d.official),data.flatMap(d=>d.transport),true);
+}
+async function unloadSelectedPlaces(iso){
+ selectedCityLoads.get(iso)?.controller.abort();selectedCityReady.delete(iso);selectedPlaceData.delete(iso);
+ CITY=CITY.filter(f=>placeCountry(f.properties)!==iso);
+ for(const key of citiesByRegion.keys())if(key.startsWith(iso+':')){citiesByRegion.delete(key);cityLocationIndexes.delete(key);}
+ await eachSlice(OFFICIAL.filter(b=>placeCountry(b.o)===iso),b=>{if(b.entity)viewer.entities.remove(b.entity);if(b.glow)viewer.entities.remove(b.glow);});
+ OFFICIAL=OFFICIAL.filter(b=>placeCountry(b.o)!==iso);await refreshSelectedSearch();
+}
+const citiesByRegion = new Map();
+const regionLocationIndex={grid:new Map(),last:null}, cityLocationIndexes=new Map();
+const regionByKey=new Map();
+let placeRequest=0, placePending=false;
+function registerRegionLocation(f){
+  regionByKey.set(f.properties.key,f);
+  const index=DroneGeo.index([f]);
+  for(const [key,entries] of index.grid){if(!regionLocationIndex.grid.has(key))regionLocationIndex.grid.set(key,[]);regionLocationIndex.grid.get(key).push(...entries);}
+}
+function unregisterRegionLocation(iso){
+  regionLocationIndex.last=null;
+  for(const [key,entries] of regionLocationIndex.grid){const kept=entries.filter(e=>e.f.properties.iso!==iso);if(kept.length)regionLocationIndex.grid.set(key,kept);else regionLocationIndex.grid.delete(key);}
+  for(const [key,f] of regionByKey)if(f.properties.iso===iso)regionByKey.delete(key);
+}
+function initCityData(original, additional, incremental=false) {
+  CITY = original.concat(additional);
+  citiesByRegion.clear();
+  const add=f=>{
+    f.bb = bboxOf(f.geometry);
+    const key = f.properties.region;
+    if (!citiesByRegion.has(key)) citiesByRegion.set(key, []);
+    citiesByRegion.get(key).push(f);
+  };
+  if(incremental)return eachSlice(CITY,add);
+  CITY.forEach(add);
+}
+
+// a border as a plain line at the city's ground height, drawn through hills too (lines glued to the 3D tiles were too heavy)
+function cityGround(f) {
+  const c = f.properties.c, g = tiles && tiles.getHeight(Cesium.Cartographic.fromDegrees(c[0], c[1]), scene);
+  return (Number.isFinite(g) && g > -450 && g < 2850) ? g : ground;
+}
+function lineAt(coords, h, color, width) {
+  const a = []; coords.forEach(p => a.push(p[0], p[1], h + 30));
+  return { positions: Cesium.Cartesian3.fromDegreesArrayHeights(a), width, material: color, arcType: Cesium.ArcType.NONE };
+}
+// paint official buildings near the drone: a short volume from just under its ground to above its roof
+let officialPaintCursor=0;
+function paintNear() {
+  if (!tiles) return;
+  if (typeof updateOfficialGlow === "function") updateOfficialGlow();
+  if (!prefs.officialNames || prefs.hideAll) return;
+  for (let n=0;n<Math.min(8,OFFICIAL.length);n++) {
+    const B=OFFICIAL[officialPaintCursor++%OFFICIAL.length];
+    if (!countrySelected(placeCountry(B.o)) || B.done || Math.abs(B.o.c[0] - st.lon) > 0.04 || Math.abs(B.o.c[1] - st.lat) > 0.04) continue;
+    let g = tiles.getHeight(Cesium.Cartographic.fromDegrees(B.o.c[0], B.o.c[1]), scene);
+    // tiles not loaded yet: try again later; after a few tries use the ground under the drone (close by anyway)
+    if (!Number.isFinite(g) || g < -450 || g > 2850) { if ((B.tries = (B.tries || 0) + 1) < 8) continue; g = ground; }
+    B.done = true; B.groundHeight = g;
+    B.L.pos = Cesium.Cartesian3.fromDegrees(B.o.c[0], B.o.c[1], g + 25);
+    if (B.o.ring) B.entity = viewer.entities.add({ show: prefs.officialNames, polygon: { hierarchy: ring(B.o.ring), height: g - 60, extrudedHeight: g + 40,   /* the sample is the roof: reach down to the street */ material: B.col.withAlpha(0.6), classificationType: Cesium.ClassificationType.CESIUM_3D_TILE } });
+  }
+}
+
+// City names take a background colour of their own per governorate: hues spaced by the golden angle,
+// so neighbouring governorates never share one (the 7-colour border palette repeats).
+const cityNameColors=new Map();
+// Twelve clearly different, equally strong colours that all carry white text.
+const CITY_NAME_PALETTE=['#c62828','#1565c0','#2e7d32','#6a1b9a','#e65100','#00838f','#ad1457','#5d4037','#283593','#827717','#37474f','#00695c'];
+function cityNameBackground(key){
+  if(!cityNameColors.has(key))cityNameColors.set(key,CITY_NAME_PALETTE[cityNameColors.size%CITY_NAME_PALETTE.length]);
+  return cityNameColors.get(key);
+}
+// --- where am I: the city whose border holds the drone, else just the governorate ---
+let cityBorderGeneration=0, regionCityGeneration=0;
+function queueCityBorders(reg,city,localCities,regionChanged,cityChanged){
+  // The shared source-border queue owns one white line per segment; no duplicate highlight.
+  if(regionChanged){borderEpoch++;borderQueryTime=-Infinity;}
+}
+function updatePlace() {
+  const p = [st.lon, st.lat];
+  if(typeof workerGeometry==='function'&&!geometryWorkerFailed){
+    if(placePending)return;
+    placePending=true;const request=++placeRequest;
+    const countries=[...countryRegions.keys()].filter(countrySelected);
+    workerGeometry('locate',{point:p,countries}).then(result=>{
+      if(request!==placeRequest || document.hidden || flight || Math.hypot(st.lon-p[0],st.lat-p[1])>.05)return;
+      applyPlace(result.ready ? regionByKey.get(result.key)||null : DroneGeo.locate(regionLocationIndex,p));
+    }).catch(()=>applyPlace(DroneGeo.locate(regionLocationIndex,p))).finally(()=>{placePending=false;});
+    return;
+  }
+  applyPlace(typeof DroneGeo==='undefined' ? (here.reg&&holds(here.reg,p)?here.reg:REG.find(f=>holds(f,p))||null) : DroneGeo.locate(regionLocationIndex,p));
+}
+let pendingPlaceKey=null,pendingPlaceSince=0;
+function applyPlace(reg,immediate=false) {
+  if(reg&&!countrySelected(reg.properties.iso))reg=null;
+  const p=[st.lon,st.lat];
+  const localCities = reg && prefs.citiesLayer ? citiesByRegion.get(reg.properties.key) || [] : [];
+  let city;
+  if(typeof DroneGeo!=='undefined'){
+    let index=reg&&cityLocationIndexes.get(reg.properties.key);
+    if(!index){index=DroneGeo.index(localCities);if(reg)cityLocationIndexes.set(reg.properties.key,index);}
+    city=DroneGeo.locate(index,p);
+  }else city=localCities.find(f=>holds(f,p))||null;
+  const key=(reg?.properties.key||'')+'|'+(city?.properties.key||city?.properties.en||'');
+  const current=(here.reg?.properties.key||'')+'|'+(here.city?.properties.key||here.city?.properties.en||'');
+  if(!immediate&&key!==current){
+    const now=performance.now();
+    if(pendingPlaceKey!==key){pendingPlaceKey=key;pendingPlaceSince=now;return;}
+    if(now-pendingPlaceSince<750)return;
+  }
+  pendingPlaceKey=null;
+  // Swap only current-area city borders; governorate borders keep their fixed colours.
+  // entering a governorate: its cities get thin white borders (the previous governorate's go away)
+  if(typeof eachSlice==='function' && (reg!==here.reg||city!==here.city))queueCityBorders(reg,city,localCities,reg!==here.reg,city!==here.city);
+  const changed = reg !== here.reg || city !== here.city;
+  const entered = reg !== here.reg;
+  const cityEntered = city !== here.city;
+  here = { reg, city };
+  if (typeof beginGroundArrival === "function") beginGroundArrival(entered,cityEntered,reg);
+  if (entered) {
+    if (reg && !flight) rememberCountry(reg.properties.iso);
+    showRegionCard();
+  }
+  if (!changed) return;
+  recordVisit(reg, city);
+  const regName = reg ? (reg.properties.ar + (reg.properties.arMissing ? ' *' : '')) + " · " + COUNTRY[reg.properties.iso] : "";
+  const cityName = city ? (city.properties.ar || "الاسم العربي مو موجود") : "";
+  const place = $("place"); place.textContent = cityName || (reg ? (reg.properties.ar + (reg.properties.arMissing ? ' *' : '')) : "برّا الحدود");
+  if (reg) { const detail = document.createElement("small"); detail.textContent = cityName ? regName : COUNTRY[reg.properties.iso]; place.append(detail); }
+  if ((entered && reg) || (cityEntered && city)) {
+    // Simultaneous arrivals keep both names and their own colours.
+    const toast = $('toast'); toast.replaceChildren();
+    const arrival = (name, color) => {
+      const row = document.createElement('div'); row.textContent = 'دخلت: ' + name;
+      row.style.color = color; row.style.borderRight = '3px solid ' + color;
+      row.style.paddingRight = '8px'; toast.append(row);
+    };
+    if (entered && reg) arrival((reg.properties.ar + (reg.properties.arMissing ? ' *' : '')), reg.color.toCssColorString());
+    if (cityEntered && city) arrival(cityName, '#fff');
+    toast.style.background = 'rgba(18,26,38,.9)'; toast.style.opacity = 1;
+    clearVisibleTimeout(toastT); toastT = visibleTimeout(() => toast.style.opacity = 0, 2200);
+  }
+}
+

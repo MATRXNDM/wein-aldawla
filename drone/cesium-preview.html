@@ -1,0 +1,22 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Cesium preview</title>
+<script src="https://cdn.jsdelivr.net/npm/cesium@1.122.0/Build/Cesium/Cesium.js"></script>
+<link href="https://cdn.jsdelivr.net/npm/cesium@1.122.0/Build/Cesium/Widgets/widgets.css" rel="stylesheet">
+<script src="token.js"></script>
+<style>html,body,#c{margin:0;height:100%;overflow:hidden}</style></head>
+<body><div id="c"></div>
+<script>
+// Look test only: Cesium's built-in demo token (limited, for evaluation). Real use needs the owner's own token.
+// ?mode=google shows Google Photorealistic 3D Tiles; default shows satellite imagery on world terrain.
+(async () => {
+  if (window.CESIUM_TOKEN) Cesium.Ion.defaultAccessToken = window.CESIUM_TOKEN;
+  const google = new URLSearchParams(location.search).get("mode") === "google";
+  const viewer = new Cesium.Viewer("c", { timeline: false, animation: false, baseLayerPicker: false, geocoder: false,
+    homeButton: false, sceneModePicker: false, navigationHelpButton: false, fullscreenButton: false, infoBox: false,
+    globe: google ? false : undefined, terrain: google ? undefined : Cesium.Terrain.fromWorldTerrain() });
+  if (google) viewer.scene.primitives.add(await Cesium.createGooglePhotorealistic3DTileset());
+  viewer.scene.skyAtmosphere.show = true;
+  viewer.camera.setView({ destination: Cesium.Cartesian3.fromDegrees(35.215, 31.745, 1400),
+    orientation: { heading: Cesium.Math.toRadians(10), pitch: Cesium.Math.toRadians(-22), roll: 0 } });
+})();
+</script></body></html>

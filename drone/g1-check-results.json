@@ -1,0 +1,107 @@
+﻿[
+    {
+        "name":  "check-b1.cjs",
+        "status":  0,
+        "output":  "PASS: doubled base curve at all sampled heights/settings, smooth easing, flowing/collapsible legend and static CSS bounds at 1280x720, 1920x1080, 375x812 (no browser rendering).\r\n"
+    },
+    {
+        "name":  "check-b2.cjs",
+        "status":  0,
+        "output":  "PASS B2/G1: reproducible geography, sorted destinations, selected-only walls, bounded batches/pool, no tints or low-altitude hiding.\r\n"
+    },
+    {
+        "name":  "check-b3.cjs",
+        "status":  1,
+        "output":  "node.exe : node:internal/assert/utils:146\r\nAt line:31 char:76\r\n+ ... em drone/check-*.cjs) { $output = \u0026 node $check.FullName 2\u003e\u00261 | Out-S ...\r\n+                                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~\r\n    + CategoryInfo          : NotSpecified: (node:internal/assert/utils:146:String) [], RemoteException\r\n    + FullyQualifiedErrorId : NativeCommandError\r\n \r\n  throw error;\r\n  ^\r\n\r\nAssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\r\n\r\n\u0027SYR~A\u0027 !== \u0027SYR~B\u0027\r\n\r\n    at Object.\u003canonymous\u003e (D:\\لعبه\\drone\\check-b3.cjs:54:39)\r\n    at Module._compile (node:internal/modules/cjs/loader:1968:14)\r\n    at Object..js (node:internal/modules/cjs/loader:2108:10)\r\n    at Module.load (node:internal/modules/cjs/loader:1690:32)\r\n    at Module._load (node:internal/modules/cjs/loader:1480:12)\r\n    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)\r\n    at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:171:5)\r\n    at node:internal/main/run_main_module:33:47 {\r\n  generatedMessage: true,\r\n  code: \u0027ERR_ASSERTION\u0027,\r\n  actual: \u0027SYR~A\u0027,\r\n  expected: \u0027SYR~B\u0027,\r\n  operator: \u0027strictEqual\u0027,\r\n  diff: \u0027simple\u0027\r\n}\r\n\r\nNode.js v26.13.0\r\n"
+    },
+    {
+        "name":  "check-b4.cjs",
+        "status":  0,
+        "output":  "PASS B4: 14 countries, interior landings, persistence/invalid/blocked storage, country minimap fit and rebuild guard, all 181 source cards, long-label collision and hidden guard.\r\n"
+    },
+    {
+        "name":  "check-b5.cjs",
+        "status":  0,
+        "output":  "PASS B5: cruise speed/heading/reset, four eased AGL presets, surface speed, city fade, pulse expiry, bank bounds/reduced motion, sky and bounded reusable nearby glow.\r\n"
+    },
+    {
+        "name":  "check-c1.cjs",
+        "status":  0,
+        "output":  "PASS C1: 18 reproducible countries, 349 regions (18 unmatched Arabic), rounded geometry, provenance, small catalogue, no eager geometry, deduplication/reuse/retry, navigation and hidden-page guard.\r\n"
+    },
+    {
+        "name":  "check-c2.cjs",
+        "status":  0,
+        "output":  "PASS C2: 77/78 countries, 1415 regions, 203 Arabic fallbacks, 5724420 geometry bytes kept off startup.\r\nStartup harness (not browser): catalogue 1540 -\u003e 19804 bytes; median 0.22 -\u003e 0.50 ms; 0 geometry fetches, labels, features or entity jobs in both runs.\r\nUnavailable ADM1: VAT\r\n"
+    },
+    {
+        "name":  "check-c3.cjs",
+        "status":  0,
+        "output":  "PASS C3: 87/87 countries, 1297 regions, 270 Arabic fallbacks, 10391587 geometry bytes kept off startup.\r\nStartup harness (not browser): catalogue 9895 -\u003e 19804 bytes; median 0.34 -\u003e 0.49 ms; 0 geometry fetches, labels, features or entity jobs in both runs.\r\nUnavailable ADM1: none\r\n"
+    },
+    {
+        "name":  "check-c4.cjs",
+        "status":  1,
+        "output":  "node.exe : evalmachine.\u003canonymous\u003e:41\r\nAt line:31 char:76\r\n+ ... em drone/check-*.cjs) { $output = \u0026 node $check.FullName 2\u003e\u00261 | Out-S ...\r\n+                                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~\r\n    + CategoryInfo          : NotSpecified: (evalmachine.\u003canonymous\u003e:41:String) [], RemoteException\r\n    + FullyQualifiedErrorId : NativeCommandError\r\n \r\nfunction borderRadius(){return Math.min(300000,Math.max(25000,(st.h-ground)*6));}\r\n                                                                    ^\r\n\r\nReferenceError: ground is not defined\r\n    at borderRadius (evalmachine.\u003canonymous\u003e:41:69)\r\n    at requestBorders (evalmachine.\u003canonymous\u003e:49:76)\r\n    at updateRegionVisibility (evalmachine.\u003canonymous\u003e:83:48)\r\n    at evalmachine.\u003canonymous\u003e:33:71\r\n    at setTimeout (D:\\لعبه\\drone\\check-c4.cjs:14:75)\r\n    at scheduleRegionWork (evalmachine.\u003canonymous\u003e:33:2)\r\n    at updateRegionVisibility (evalmachine.\u003canonymous\u003e:123:3)\r\n    at evalmachine.\u003canonymous\u003e:1:1\r\n    at Script.runInContext (node:vm:150:12)\r\n    at Object.runInContext (node:vm:302:6)\r\n\r\nNode.js v26.13.0\r\n"
+    },
+    {
+        "name":  "check-data.cjs",
+        "status":  0,
+        "output":  "PASS P2 audit coverage/tests: {\"regionNames\":3242,\"cityNames\":1046,\"verifiedWikidata\":1132,\"fallbacks\":491,\"originalNames\":181,\"regions\":3242,\"cities\":1046} documented findings: 1484\r\n"
+    },
+    {
+        "name":  "check-hang.cjs",
+        "status":  1,
+        "output":  "node.exe : AssertionError [ERR_ASSERTION]: city chunk parse: 12.11 ms exceeds 8 ms\r\nAt line:31 char:76\r\n+ ... em drone/check-*.cjs) { $output = \u0026 node $check.FullName 2\u003e\u00261 | Out-S ...\r\n+                                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~\r\n    + CategoryInfo          : NotSpecified: (AssertionError ...ms exceeds 8 ms:String) [], RemoteException\r\n    + FullyQualifiedErrorId : NativeCommandError\r\n \r\n    at step (D:\\لعبه\\drone\\check-hang.cjs:7:144)\r\n    at main (D:\\لعبه\\drone\\check-hang.cjs:120:126) {\r\n  generatedMessage: false,\r\n  code: \u0027ERR_ASSERTION\u0027,\r\n  actual: false,\r\n  expected: true,\r\n  operator: \u0027==\u0027,\r\n  diff: \u0027simple\u0027\r\n}\r\n"
+    },
+    {
+        "name":  "check-round10.cjs",
+        "status":  0,
+        "output":  "PASS: night/day restoration, tour order/duration/pause/cancellation/completion, photo toggle.\r\n"
+    },
+    {
+        "name":  "check-round11.cjs",
+        "status":  0,
+        "output":  "PASS: reduced-motion defaults/override, malformed storage, label choices, settings persistence, modal Tab wrap, Escape/focus restoration, photo exit and info card.\r\n"
+    },
+    {
+        "name":  "check-round12.cjs",
+        "status":  0,
+        "output":  "PASS: polygon holes/islands, startup height bounds, missing/zero ground heights, text-only place rendering and Arabic display.\r\n"
+    },
+    {
+        "name":  "check-round13.cjs",
+        "status":  0,
+        "output":  "PASS: per-key 2x and 6x/5x velocity, repeat/hold/release, simultaneous keys, pointer lock, speed settings, first/late taps, focus reset, UI guards and touch boost/cancellation.\r\n"
+    },
+    {
+        "name":  "check-round4.cjs",
+        "status":  0,
+        "output":  "PASS: script syntax, combined scripts, UI references, first-visit help, Arabic/English data search, flight destinations, saved wheel limits and camera transitions.\r\n"
+    },
+    {
+        "name":  "check-round6.cjs",
+        "status":  0,
+        "output":  "PASS: resize batching, DPR scaling, minimap size, label invalidation, hidden-tab guard, render notice timeout and load failure.\r\n"
+    },
+    {
+        "name":  "check-round7.cjs",
+        "status":  0,
+        "output":  "PASS: runtime and inline syntax; mission entry, real elapsed time, hidden pause, best times, cancel/teleport, storage failure, bounded wind, smooth FOV and audio lifecycle.\r\n"
+    },
+    {
+        "name":  "check-round8.cjs",
+        "status":  0,
+        "output":  "PASS: script syntax, combined scripts, UI references, first-visit help, Arabic/English data search, flight destinations, saved wheel limits and camera transitions.\r\nPASS: overview return, flight/hidden guards, unchanged drone/preferences, mouse-only border highlight and restoration.\r\nPASS: minimap scale, rotation, 5 Hz throttle, hidden guard and stable copy selection.\r\n"
+    },
+    {
+        "name":  "check-round9.cjs",
+        "status":  0,
+        "output":  "PASS: historical snapshot syntax, current classic-script order, single loads, startup ownership and shared runtime syntax.\r\n"
+    },
+    {
+        "name":  "check-task.cjs",
+        "status":  0,
+        "output":  "PASS: inline and shared JavaScript syntax, UI references, 30 governorates, minimap throttle, preferences and plain-line city borders.\r\n"
+    }
+]

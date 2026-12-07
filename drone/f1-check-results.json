@@ -1,0 +1,86 @@
+﻿[
+    {
+        "file":  "check-b1.cjs",
+        "exit":  0
+    },
+    {
+        "file":  "check-b2.cjs",
+        "exit":  0
+    },
+    {
+        "file":  "check-b3.cjs",
+        "exit":  0
+    },
+    {
+        "file":  "check-b4.cjs",
+        "exit":  0
+    },
+    {
+        "file":  "check-b5.cjs",
+        "exit":  0
+    },
+    {
+        "file":  "check-c1.cjs",
+        "exit":  0
+    },
+    {
+        "file":  "check-c2.cjs",
+        "exit":  0
+    },
+    {
+        "file":  "check-c3.cjs",
+        "exit":  0
+    },
+    {
+        "file":  "check-c4.cjs",
+        "exit":  0
+    },
+    {
+        "file":  "check-data.cjs",
+        "exit":  0
+    },
+    {
+        "file":  "check-hang.cjs",
+        "exit":  0
+    },
+    {
+        "file":  "check-round10.cjs",
+        "exit":  0
+    },
+    {
+        "file":  "check-round11.cjs",
+        "exit":  0
+    },
+    {
+        "file":  "check-round12.cjs",
+        "exit":  0
+    },
+    {
+        "file":  "check-round13.cjs",
+        "exit":  0
+    },
+    {
+        "file":  "check-round4.cjs",
+        "exit":  0
+    },
+    {
+        "file":  "check-round6.cjs",
+        "exit":  0
+    },
+    {
+        "file":  "check-round7.cjs",
+        "exit":  0
+    },
+    {
+        "file":  "check-round8.cjs",
+        "exit":  0
+    },
+    {
+        "file":  "check-round9.cjs",
+        "exit":  0
+    },
+    {
+        "file":  "check-task.cjs",
+        "exit":  0
+    }
+]

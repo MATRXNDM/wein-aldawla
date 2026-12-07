@@ -1,0 +1,92 @@
+[
+  {
+    "iso": "DZA",
+    "status": "built",
+    "count": 48
+  },
+  {
+    "iso": "COM",
+    "status": "built",
+    "count": 3
+  },
+  {
+    "iso": "DJI",
+    "status": "built",
+    "count": 6
+  },
+  {
+    "iso": "LBY",
+    "status": "built",
+    "count": 22
+  },
+  {
+    "iso": "MAR",
+    "status": "built",
+    "count": 12
+  },
+  {
+    "iso": "MRT",
+    "status": "built",
+    "count": 13
+  },
+  {
+    "iso": "SOM",
+    "status": "built",
+    "count": 18
+  },
+  {
+    "iso": "SDN",
+    "status": "built",
+    "count": 19
+  },
+  {
+    "iso": "TUN",
+    "status": "built",
+    "count": 24
+  },
+  {
+    "iso": "TUR",
+    "status": "built",
+    "count": 81
+  },
+  {
+    "iso": "IRN",
+    "status": "built",
+    "count": 32
+  },
+  {
+    "iso": "CYP",
+    "status": "built",
+    "count": 6
+  },
+  {
+    "iso": "ETH",
+    "status": "built",
+    "count": 11
+  },
+  {
+    "iso": "ERI",
+    "status": "built",
+    "count": 6
+  },
+  {
+    "iso": "SSD",
+    "status": "built",
+    "count": 10
+  },
+  {
+    "iso": "TCD",
+    "status": "built",
+    "count": 23
+  },
+  {
+    "iso": "NER",
+    "status": "built",
+    "count": 6
+  },
+  {
+    "iso": "MLI",
+    "status": "built",
+    "count": 9
+  }
+]

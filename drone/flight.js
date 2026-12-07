@@ -1,0 +1,169 @@
+// Owns startup, drone model, input state and the per-frame flight loop.
+// Keep startup here so async map loading cannot run before flight bindings exist.
+loadMapData().catch(err => { console.error(err); if (!loadFailed) showLoadFailure("ما قدرنا نحمّل بيانات الخريطة؛ تأكّد من الاتصال وحدّث الصفحة."); $("destinations").textContent = "ما قدرنا نحمّل الخريطة؛ جرّب تحدّث الصفحة."; });
+
+// --- the drone: a model primitive moved every frame, with its four propellers spinning ---
+const scratch = {
+  modelPosition: new Cesium.Cartesian3(), position: new Cesium.Cartesian3(), delta: new Cesium.Cartesian3(), screen: new Cesium.Cartesian2(),
+  ground: new Cesium.Cartographic(), rotation: new Cesium.HeadingPitchRoll(),
+  camera: new Cesium.HeadingPitchRange(), model: new Cesium.Matrix4(),
+  propRotation: new Cesium.Matrix3(), propMatrix: new Cesium.Matrix4()
+};
+scratch.view={destination:null,orientation:{heading:0,pitch:0,roll:0}};
+const dronePos = () => Cesium.Cartesian3.fromDegrees(st.lon, st.lat, st.h, undefined, scratch.position);
+let drone = null, props = [], spin = 0, hoverTime = 0, hoverAmount = 0;
+Cesium.Model.fromGltfAsync({ url: "model/scene.gltf", scale: 0.0035, minimumPixelSize: 90, maximumScale: 20000 })   // the file is ~800 units wide: about 3 m real size
+  .then(async m => {
+    await whenVisible();
+    drone = scene.primitives.add(m); drone.show = !OPT.has("nodrone");
+    // brighter light and soft reflections on the drone so its metal, plastic and details read well
+    m.lightColor = new Cesium.Cartesian3(2.6, 2.6, 2.6);
+    m.imageBasedLighting.imageBasedLightingFactor = new Cesium.Cartesian2(1.0, 1.0);
+    m.imageBasedLighting.luminanceAtZenith = 0.9;
+    m.shadows = Cesium.ShadowMode.DISABLED;
+    m.readyEvent.addEventListener(() => { props = [1, 2, 3, 4].map(i => m.getNode(`quadrocopter_propeller_${i}_object_Material_0`)).filter(Boolean); });
+  }).catch(err => { console.warn("Drone model unavailable:",err); showLoadFailure("ما قدرنا نحمّل شكل الدرون؛ فيك تكمّل الطيران وتجرّب تحدّث الصفحة."); });
+
+let toastT = 0;
+
+const toWin = (Cesium.SceneTransforms.worldToWindowCoordinates || Cesium.SceneTransforms.wgs84ToWindowCoordinates).bind(Cesium.SceneTransforms);
+// --- controls ---
+const keys = new Set();
+// Each physical key or touch control owns its tap history and held boost.
+const lastTap = new Map(), boost = new Map();
+const movementKeys = new Set(['KeyW','KeyS','KeyA','KeyD','Space','ShiftLeft','ShiftRight']);
+function pressMovement(code) {
+  if (typeof cancelCruise === "function") { cancelCruise(); altitudeTarget = null; }
+  if (keys.has(code)) return;
+  const now = performance.now(), previous = lastTap.get(code);
+  const count = previous && now - previous.time < 320 ? Math.min(3,previous.count + 1) : 1;
+  if (count > 1) boost.set(code,count); else boost.delete(code);
+  lastTap.set(code,{time:now,count}); keys.add(code); syncBoostBadge();
+}
+function releaseMovement(code, cancelled = false) {
+  keys.delete(code); boost.delete(code);
+  if (cancelled) lastTap.delete(code);
+  syncBoostBadge();
+}
+function movementAmount(code, superMultiplier) { return keys.has(code) ? (boost.get(code) === 3 ? superMultiplier : boost.has(code) ? 2 : 1) : 0; }
+function syncBoostBadge() {
+  const badge = $('boost-badge');
+  badge.hidden = boost.size === 0;
+  badge.textContent = [...boost.values()].includes(3) ? '⚡⚡ سرعة فائقة' : '⚡ سريع';
+}
+addEventListener("keydown", e => {
+  if (document.hidden || e.defaultPrevented) return;
+  if(e.code==='KeyX'&&!/INPUT|TEXTAREA/.test(e.target.tagName)){e.preventDefault();if(!e.repeat)shortcuts.KeyX();return;}
+  if (photoMode && e.code !== "KeyP") return;
+  if (e.code === "F3") { e.preventDefault(); if (!e.repeat) debugBox.hidden = !debugBox.hidden; return; }
+  if (e.code === "Escape") { closePanels(); return; }
+  if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || (e.target.tagName === "BUTTON" && ["Space","Enter"].includes(e.code))) return;
+  if (panelOpen()) return;
+  if (!e.repeat && shortcuts[e.code]) { e.preventDefault(); shortcuts[e.code](); return; }
+  if (e.target.closest?.('#reg-card')) return;
+  if (panelOpen() || flight) return;
+  if (!movementKeys.has(e.code)) return;
+  e.preventDefault();
+  if (!e.repeat) pressMovement(e.code);
+});
+addEventListener("keyup", e => releaseMovement(e.code));
+addEventListener("blur", resetInput); // Clear held controls and tap history outside the window.
+$("c").addEventListener("click", () => { if (coarse || panelOpen() || flight) return; try { document.body.requestPointerLock?.()?.catch?.(() => {}); } catch (e) {} });
+// the mouse sets targets; the drone and camera ease towards them every frame, so turning is smooth
+const aim = { heading: st.heading, look: st.look };
+addEventListener("mousemove", e => {
+  if (document.hidden || document.pointerLockElement !== document.body || flight || panelOpen()) return;
+  // turning follows the mouse directly (no delay); up/down tilts the view
+  st.heading += e.movementX * 0.003 * prefs.sensitivity; aim.heading = st.heading;
+  st.look = aim.look = Math.max(-1.55, Math.min(-0.05, aim.look - e.movementY * 0.002 * prefs.sensitivity * (prefs.invertMouseY ? -1 : 1)));
+});
+
+const vel = { f: 0, s: 0, u: 0 };   // current speeds (forward, sideways, up), eased towards what the keys ask
+const ease = (cur, target, rate, dt) => cur + (target - cur) * (1 - Math.exp(-rate * dt));
+let last = performance.now(), sampleT = 0, placeT = 0, hudT = 0, roll = 0, pitchTilt = 0;
+let hiddenAt = document.hidden ? performance.now() : null;
+viewer.useDefaultRenderLoop = !document.hidden;
+document.addEventListener('visibilitychange', () => {
+  const now = performance.now();
+  if (document.hidden) {
+    hiddenAt = now; viewer.useDefaultRenderLoop = false; resetInput(); document.exitPointerLock?.();
+  } else {
+    if (flight && hiddenAt !== null) flight.time += now-hiddenAt;
+    hiddenAt = null; last = now; framePrevious = 0; frameSamples.length = 0;
+    viewer.useDefaultRenderLoop = true;
+  }
+});
+scene.preRender.addEventListener(() => {
+  if (document.hidden) return;
+  const now = performance.now(), dt = Math.min(0.1, (now - last) / 1000); last = now;
+  measureFrame(now); advanceVisibleTimers(dt);
+  const moveBoost = movementAmount('TouchMove',6);
+  const fwd = touch.f * moveBoost + movementAmount('KeyW',6) - movementAmount('KeyS',6);
+  const side = touch.s * moveBoost + movementAmount('KeyD',6) - movementAmount('KeyA',6);
+  const descent = Math.max(movementAmount('ShiftLeft',5),movementAmount('ShiftRight',5));
+  const up = movementAmount('Space',5) - descent + movementAmount('TouchRise',5) - movementAmount('TouchFall',5);
+  const agl = Math.max(20, st.h - ground);
+  const speed = 2 * Math.min(15000, 40 + agl * 0.55) * prefs.speed; // Double the entire base curve, including its high-altitude cap.
+  const climb = Math.max(60, agl * 0.9) * prefs.speed;
+  vel.f = ease(vel.f, fwd * speed, 3, dt); vel.s = ease(vel.s, side * speed * 0.8, 3, dt); vel.u = ease(vel.u, up * climb, 4, dt);
+  if (!fwd && !side && !up && Math.hypot(vel.f,vel.s,vel.u) < .05) vel.f = vel.s = vel.u = 0;
+  if (typeof applyCruise === "function") applyCruise();
+  const oldLon = st.lon, oldLat = st.lat, wasFlight = !!flight;
+  const latM = 111320, lonM = latM * Math.max(.0001,Math.cos(st.lat * Math.PI / 180));
+  if (!flight && !panelOpen()) {
+  st.lat += (Math.cos(st.heading) * vel.f - Math.sin(st.heading) * vel.s) * dt / latM;
+  st.lon += (Math.sin(st.heading) * vel.f + Math.cos(st.heading) * vel.s) * dt / lonM;
+  st.h = Math.min(3000000, Math.max(ground + 25, st.h + vel.u * dt));   // up to 3000 km: the whole region, then the Earth
+  } else { vel.f = vel.s = vel.u = 0; }
+  advanceFlight(now);
+  st.lat = Math.max(-89.9999,Math.min(89.9999,st.lat));
+  st.lon = ((st.lon+180)%360+360)%360-180;
+  advanceAltitude(dt);
+  groundSpeed = wasFlight ? 0 : surfaceSpeed(oldLon,oldLat,st.lon,st.lat,dt);
+  advanceTour(dt);
+  updateGameFeel(dt,agl,!flight && !panelOpen() && boost.size > 0);
+  roll = ease(roll, Math.max(-1,Math.min(1,vel.s / Math.max(1, speed))) * 0.3, 6, dt);
+  pitchTilt = ease(pitchTilt, -Math.max(-1,Math.min(1,vel.f / Math.max(1, speed))) * 0.2, 6, dt);
+  // ground height under the drone (Google tiles only); coarse tiles can report wild heights, keep only real ones
+  if ((sampleT += dt) >= 0.2) {
+    sampleT = 0;
+    const g = sampleGroundHeight(now);
+    if (Number.isFinite(g) && g > -450 && g < 2850) ground = g;
+    paintNear();
+  }
+  // the drone model: placed and turned, propellers spinning
+  const pos = dronePos();
+  hoverTime += dt;
+  const idle = !flight && !fwd && !side && !up && Math.hypot(vel.f,vel.s,vel.u) < .5;
+  hoverAmount = prefs.reduceMotion ? 0 : ease(hoverAmount, idle ? .18 : 0, 4, dt);
+  if (drone) {
+    const modelPos = Cesium.Cartesian3.fromDegrees(st.lon,st.lat,st.h + Math.sin(hoverTime*2.4)*hoverAmount,undefined,scratch.modelPosition);
+    scratch.rotation.heading = st.heading + Math.PI / 2; scratch.rotation.pitch = roll + windX; scratch.rotation.roll = pitchTilt + windY;
+    drone.modelMatrix = Cesium.Transforms.headingPitchRollToFixedFrame(modelPos, scratch.rotation, undefined, undefined, scratch.model);
+    spin += dt * 60;
+    Cesium.Matrix3.fromRotationZ(spin, scratch.propRotation);
+    Cesium.Matrix4.fromRotation(scratch.propRotation, scratch.propMatrix);
+    for (const n of props) n.matrix = scratch.propMatrix;
+  }
+  updateCamera(pos, agl, dt);
+  updateRichVisuals(dt);
+  if ((placeT += dt) > 0.25) { placeT = 0; updatePlace(); }
+  updateRegionDetail(agl);
+  updateRegionVisibility(now);
+  updateLabels(now, agl);
+  if (tiles) {
+    const travel = Math.max(flight ? 1 : 0, Math.min(1, Math.hypot(vel.f,vel.s,vel.u)/2500), Math.min(1,Math.max(0,agl-1500)/8500));
+    tiles.maximumScreenSpaceError = ease(tiles.maximumScreenSpaceError,16+4*Math.min(1,Math.max(0,(agl-1500)/8500))+quality.sse,2,dt);
+    // 16 is Cesium's normal detail. It was 8 below 1.5 km (about 4x the ground triangles and textures), which
+    // is what dragged the frame rate down near the ground; and the automatic quality relief was scaled away
+    // there (x agl/8000), so it could not help exactly where it was needed. Now it applies in full everywhere.
+  }
+  updateNavigation(now);
+  if ((hudT += dt) < 0.15) return; hudT = 0;
+  $("hud-readout").innerHTML = `ارتفاع ${Math.round(st.h).toLocaleString()} م &nbsp; فوق الأرض ${Math.round(agl)} م<br>سرعة ${Math.round(groundSpeed * 3.6)} كم/س &nbsp; اتجاه ${String(Math.round(((st.heading * 180 / Math.PI) % 360 + 360) % 360)).padStart(3, "0")}°`;
+  if (idle) $('hud-readout').append(' · واقف');
+  $('speed-fill').style.transform = 'scaleX(' + Math.min(1,Math.hypot(vel.f,vel.s)/(speed*6*Math.hypot(1,.8))) + ')';
+  $('altitude-fill').style.transform = 'scaleY(' + Math.min(1,agl/10000) + ')';
+  $('altitude-value').textContent = Math.round(agl).toLocaleString('ar') + ' م';
+});
+initViewport();

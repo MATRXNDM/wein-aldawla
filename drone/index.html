@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>تجربة الدرون</title>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<style>
+html,body,#m{margin:0;height:100%;background:#9cc3e6;overflow:hidden;font-family:system-ui,"Segoe UI",Tahoma,sans-serif}
+#drone{position:absolute;left:50%;top:62%;width:150px;margin-left:-75px;pointer-events:none;transition:transform .15s;filter:drop-shadow(0 18px 10px rgba(0,0,0,.35))}
+.prop{transform-origin:center;transform-box:fill-box;animation:spin .1s linear infinite}
+@keyframes spin{50%{transform:scaleX(.35)}}
+#place{position:absolute;top:14px;left:50%;transform:translateX(-50%);background:rgba(20,24,30,.72);color:#fff;padding:8px 18px;border-radius:8px;font-size:17px;white-space:nowrap}
+#place small{opacity:.75;margin-inline-start:6px;font-size:13px}
+#toast{position:absolute;top:62px;left:50%;transform:translateX(-50%);background:#2e9e6a;color:#fff;padding:7px 16px;border-radius:8px;font-size:15px;opacity:0;transition:opacity .4s;white-space:nowrap}
+#hud{position:absolute;bottom:34px;left:16px;color:#fff;font:13px/1.6 ui-monospace,Consolas,monospace;text-shadow:0 1px 3px #000;direction:ltr}
+#keys{position:absolute;bottom:34px;right:16px;background:rgba(20,24,30,.65);color:#fff;padding:8px 12px;border-radius:8px;font-size:13px;line-height:1.7}
+#keys b{display:inline-block;min-width:18px;padding:0 5px;margin:0 2px;border:1px solid #fff8;border-radius:4px;text-align:center;font-weight:500}
+</style></head>
+<body><div id="m"></div>
+<svg id="drone" viewBox="0 0 150 70" aria-hidden="true">
+  <g stroke="#1d1f22" stroke-width="5" stroke-linecap="round"><line x1="22" y1="20" x2="128" y2="50"/><line x1="128" y1="20" x2="22" y2="50"/></g>
+  <rect x="52" y="24" width="46" height="22" rx="8" fill="#3a3d42"/><rect x="60" y="28" width="30" height="6" rx="3" fill="#5b6068"/>
+  <circle cx="75" cy="44" r="5" fill="#111"/><circle cx="66" cy="31" r="2.5" fill="#e04848"/><circle cx="84" cy="31" r="2.5" fill="#3ccf70"/>
+  <g fill="#d9dde2" opacity=".75"><ellipse class="prop" cx="22" cy="18" rx="20" ry="3"/><ellipse class="prop" cx="128" cy="18" rx="20" ry="3"/><ellipse class="prop" cx="22" cy="48" rx="20" ry="3"/><ellipse class="prop" cx="128" cy="48" rx="20" ry="3"/></g>
+</svg>
+<div id="place">…</div><div id="toast"></div>
+<div id="hud"></div>
+<div id="keys"><b>W</b><b>S</b> قدّام / ورا &nbsp; <b>A</b><b>D</b> يمين / شمال<br><b>الماوس</b> لف يمين / شمال (اضغط عالخريطة، Esc للخروج)<br><b>Space</b> طلوع &nbsp; <b>Shift</b> نزول</div>
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script>
+// Drone test over Palestine and Israel: satellite imagery on real terrain, governorate/district borders from the game,
+// third-person drone fixed on screen while the camera (= the drone) moves.
+const COUNTRY = { PSE: "فلسطين", ISR: "إسرائيل" };
+const COLORS = ["#ffb74d", "#4dd0e1", "#f06292", "#aed581", "#9575cd", "#ffd54f", "#4fc3f7", "#e57373", "#81c784", "#ba68c8"];
+// start on the border between Ramallah and Al-Bireh and Nablus, heading north
+let pos = [35.255, 32.035], heading = 0, zoom = 13.2;
+const map = new maplibregl.Map({
+  container: "m", center: pos, zoom, pitch: 72, bearing: heading, maxPitch: 85, interactive: false, attributionControl: { compact: true },
+  style: {
+    version: 8,
+    sources: {
+      sat: { type: "raster", tileSize: 256, maxzoom: 18, attribution: "Imagery © Esri, Maxar, Earthstar Geographics",
+        tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"] },
+      dem: { type: "raster-dem", encoding: "terrarium", tileSize: 256, maxzoom: 14, attribution: "Terrain: AWS Terrain Tiles",
+        tiles: ["https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"] }
+    },
+    layers: [{ id: "sat", type: "raster", source: "sat" }],
+    terrain: { source: "dem", exaggeration: 1.3 },
+    sky: { "sky-color": "#7fb0e0", "horizon-color": "#dbe8f2", "fog-color": "#dbe8f2", "sky-horizon-blend": 0.6, "horizon-fog-blend": 0.6, "fog-ground-blend": 0.35 }
+  }
+});
+
+let REG = null, current = null;
+// the borders load on their own; the drone flies from the first frame
+const regReady = fetch("regions.json").then(r => r.json()).then(j => {
+  j.features.forEach((f, i) => { f.properties.color = COLORS[i % COLORS.length]; f.id = i; });
+  REG = j;
+});
+requestAnimationFrame(tick);
+map.on("style.load", async () => {
+  await regReady;
+  map.addSource("reg", { type: "geojson", data: REG });
+  map.addLayer({ id: "reg-fill", type: "fill", source: "reg", paint: { "fill-color": ["get", "color"], "fill-opacity": 0.18 } });
+  map.addLayer({ id: "reg-line", type: "line", source: "reg", paint: { "line-color": ["get", "color"], "line-width": 4 } });
+  map.addLayer({ id: "reg-here", type: "line", source: "reg", filter: ["==", ["get", "key"], current || ""], paint: { "line-color": "#ffffff", "line-width": 4.5 } });
+});
+
+// which governorate holds a point (ray casting on every ring)
+function inRing(p, r) { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const [xi, yi] = r[i], [xj, yj] = r[j]; if ((yi > p[1]) !== (yj > p[1]) && p[0] < (xj - xi) * (p[1] - yi) / (yj - yi) + xi) c = !c; } return c; }
+function inGeom(p, g) { const polys = g.type === "Polygon" ? [g.coordinates] : g.coordinates; return polys.some(poly => inRing(p, poly[0]) && !poly.slice(1).some(h => inRing(p, h))); }
+let toastT = 0;
+function updatePlace() {
+  const f = REG && REG.features.find(f => inGeom(pos, f.geometry));
+  const key = f ? f.properties.key : "";
+  if (key === current) return;
+  current = key;
+  if (map.getLayer("reg-here")) map.setFilter("reg-here", ["==", ["get", "key"], key]);
+  const el = document.getElementById("place");
+  el.innerHTML = f ? `${f.properties.ar}<small>${COUNTRY[f.properties.iso]}</small>` : "برّا الحدود";
+  if (f) { const t = document.getElementById("toast"); t.textContent = "دخلت: " + f.properties.ar; t.style.opacity = 1; clearTimeout(toastT); toastT = setTimeout(() => t.style.opacity = 0, 2200); }
+}
+
+const keys = new Set();
+addEventListener("keydown", e => { keys.add(e.code); if (e.code === "Space" || e.code.startsWith("Arrow")) e.preventDefault(); });
+addEventListener("keyup", e => keys.delete(e.code));
+// mouse steering: click the map to grab the mouse (Esc lets it go); moving it left/right turns the drone
+let pitch = 72;
+document.getElementById("m").addEventListener("click", () => document.body.requestPointerLock?.());
+addEventListener("mousemove", e => {
+  if (document.pointerLockElement !== document.body) return;
+  heading += e.movementX * 0.15;
+  pitch = Math.max(45, Math.min(85, pitch - e.movementY * 0.08));   // up/down tilts the view a little
+});
+let last = performance.now();
+function tick(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  const fwd = (keys.has("KeyW") ? 1 : 0) - (keys.has("KeyS") ? 1 : 0);
+  const side = (keys.has("KeyD") ? 1 : 0) - (keys.has("KeyA") ? 1 : 0);
+  heading += ((keys.has("ArrowRight") || keys.has("KeyE") ? 1 : 0) - (keys.has("ArrowLeft") || keys.has("KeyQ") ? 1 : 0)) * 60 * dt;
+  zoom += ((keys.has("ShiftLeft") || keys.has("ShiftRight") ? 1 : 0) - (keys.has("Space") ? 1 : 0)) * 0.8 * dt;
+  zoom = Math.max(9, Math.min(16, zoom));
+  // speed grows with height: about 2 km/s high up, slower near the ground
+  const speed = 0.0045 * Math.pow(2, 14 - zoom) * dt;   // degrees per frame
+  const h = heading * Math.PI / 180, kx = 1 / Math.cos(pos[1] * Math.PI / 180);
+  pos = [pos[0] + (Math.sin(h) * fwd + Math.cos(h) * side) * speed * kx, pos[1] + (Math.cos(h) * fwd - Math.sin(h) * side) * speed];
+  map.jumpTo({ center: pos, bearing: heading, zoom, pitch });
+  document.getElementById("drone").style.transform = `rotate(${side * 8}deg) translateY(${fwd * 3}px) scale(${1 - fwd * 0.04})`;
+  const alt = Math.round(40000000 / Math.pow(2, zoom) / 2.2);
+  document.getElementById("hud").innerHTML = `ALT ${alt.toLocaleString()} m<br>HDG ${String(Math.round((heading % 360 + 360) % 360)).padStart(3, "0")}°<br>${pos[1].toFixed(3)}N ${pos[0].toFixed(3)}E`;
+  updatePlace();
+  requestAnimationFrame(tick);
+}
+</script></body></html>
