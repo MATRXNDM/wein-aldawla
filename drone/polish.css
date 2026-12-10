@@ -110,3 +110,30 @@ body.dev-tablet #tools button{padding:9px 4px;font-size:14px}
 /* phone: smaller buttons so the view stays open */
 body.dev-phone #tools button{padding:5px 2px;font-size:12px}
 body.dev-phone #hud-dock{top:96px;gap:6px}
+
+/* Touch screens: no double-tap page zoom anywhere (the 3D view and the controls set their own touch-action:none). */
+body.dev-phone *,body.dev-tablet *{touch-action:manipulation}
+body.dev-phone #c,body.dev-phone #c *,body.dev-tablet #c,body.dev-tablet #c *{touch-action:none}
+/* Phones and tablets: the shown buttons and boxes sit along the top; columns follow the screen width (portrait or landscape). */
+body.dev-phone #hud-dock,body.dev-tablet #hud-dock{left:8px;right:8px;width:auto;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr))}
+body.dev-phone #hud-dock>#tools-rail,body.dev-tablet #hud-dock>#tools-rail,body.dev-phone #hud-dock>#map-key,body.dev-tablet #hud-dock>#map-key{grid-column:auto}
+body.dev-phone #tools,body.dev-tablet #tools{grid-template-columns:repeat(auto-fill,minmax(84px,1fr))}
+body.dev-phone #hud-dock>#map-key,body.dev-tablet #hud-dock>#map-key{max-height:38vh;overflow:auto}
+body.dev-tablet #hud-dock{top:12px}
+
+/* Settings in named sections (screen-parts.js) */
+.set-group{border:1px solid #ffffff33;border-radius:10px;margin:8px 0;background:#ffffff08}
+.set-group>summary{cursor:pointer;padding:11px 12px;font-size:16px;font-weight:bold;list-style-position:inside}
+.set-group[open]>summary{border-bottom:1px solid #ffffff22;background:#4cc3ff22;border-radius:10px 10px 0 0}
+.set-group>label,.set-group>p,.set-group>h4,.set-group>small{display:block;margin:8px 12px}
+.set-group>h4{margin-top:12px;font-size:13px;color:#9fd8ff}
+.set-group .set-note{font-size:12px;opacity:.8}
+
+/* Typing boxes look different from the result buttons under them (owner, 11 Dec). */
+#find-country,#find-place,#search-input,#country-search,#pin-name,#city-tour-search,#visible-country-search{background:#f4f8fc!important;color:#0d1b2a!important;border:2px solid #4cc3ff!important;border-radius:10px!important;font-size:16px;padding:10px 12px!important}
+#find-country::placeholder,#find-place::placeholder,#search-input::placeholder,#country-search::placeholder,#pin-name::placeholder,#city-tour-search::placeholder,#visible-country-search::placeholder{color:#5b6b7b}
+#find-country:focus,#find-place:focus,#search-input:focus,#country-search:focus,#pin-name:focus,#city-tour-search:focus,#visible-country-search:focus{outline:none;box-shadow:0 0 0 3px #4cc3ff66}
+.panel{background:#0c1622f7!important}
+/* stick speed gear badge (flight-ui.js) */
+#gear-badge{position:absolute;left:24px;bottom:calc(178px + env(safe-area-inset-bottom));padding:3px 10px;border-radius:12px;background:#142334d0;color:#ffd54f;border:1px solid #ffd54f88;font:bold 13px system-ui;pointer-events:none}
+body.dev-tablet #gear-badge{left:30px;bottom:calc(222px + env(safe-area-inset-bottom));font-size:15px}

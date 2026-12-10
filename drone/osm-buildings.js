@@ -10,7 +10,9 @@ const Z=14, MAX_AGL=4000, RADIUS=1, DEFAULT_H=9;   // 3x3 tiles (~7 km); buildin
 const DEFAULT_COLOR=Cesium.Color.fromCssColorString('#d8ccb4');
 let lib=null, src=null, boxes=null, busy=false;
 const loaded=new Map();   // "x/y" -> {primitive, state}
-if(prefs.osmBuildings===undefined)prefs.osmBuildings=true;
+// Off at start (owner, 11 Dec): the player turns them on. osm3dOn is a new key so older saved prefs (which stored
+// osmBuildings:true by default) start off too.
+prefs.osmBuildings=(()=>{try{return JSON.parse(localStorage.getItem('drone-prefs')||'{}').osm3dOn===true;}catch(_){return false;}})();prefs.osm3dOn=prefs.osmBuildings;
 
 async function libs(){
   if(lib)return lib;
@@ -108,7 +110,7 @@ async function tick(){
   finally{busy=false;}
 }
 setInterval(()=>{tick();},700);
-function toggle(){prefs.osmBuildings=!prefs.osmBuildings;try{localStorage.setItem('drone-prefs',JSON.stringify(prefs));}catch(_){}
+function toggle(){prefs.osmBuildings=!prefs.osmBuildings;prefs.osm3dOn=prefs.osmBuildings;try{localStorage.setItem('drone-prefs',JSON.stringify(prefs));}catch(_){}
   wasShown=!shown();tick();if(typeof toast==='function')toast(prefs.osmBuildings?'المباني 3D (بالدول العربية): شغّالة':'المباني 3D: طافية');
   btn.textContent=(prefs.osmBuildings?'🏙 مباني 3D ✓':'🏙 مباني 3D');}
 const btn=document.createElement('button');btn.title='مباني 3D من OpenStreetMap/Overture بالدول العربية — K';btn.onclick=toggle;

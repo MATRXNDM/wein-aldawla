@@ -1,29 +1,50 @@
-// Screen parts: the player picks which boxes stay on screen, and phones, tablets and computers each keep their own
-// choice (owner's request: the phone was covered by boxes). The touch controls are never in this list.
+// Screen parts and settings layout (owner's requests, 10-11 Dec):
+// - the player picks which buttons and boxes stay on screen; phones, tablets and computers each keep their own choice;
+// - phones and tablets start with only search, tour by country and the countries box (plus ⚙ to reach this list),
+//   laid out along the top so they fit portrait and landscape; the touch controls are never in this list;
+// - the settings panel is split into named sections;
+// - no page zoom from double taps or pinches on phones and tablets (it got stuck zoomed in on the iPad).
 const DEVICE=(()=>{
  if(!matchMedia('(pointer: coarse)').matches)return 'desktop';
  return Math.min(screen.width,screen.height)<600?'phone':'tablet';
 })();
 document.body.classList.add('dev-'+DEVICE);
+
+// --- tool buttons get a part name (they are made by several files, without ids)
+{
+ const tag=(part,test)=>{for(const b of document.querySelectorAll('#tools button'))if(test(b))b.dataset.part=part;};
+ const t=b=>(b.title||'')+' '+b.textContent;
+ tag('t-search',b=>/^🔍|بحث عن دولة/.test(t(b).trim())&&b.style.display!=='none');
+ tag('t-tour',b=>/جولة على أشهر/.test(t(b)));
+ tag('t-camera',b=>/^المنظور/.test((b.title||'').trim())||b.classList.contains('camera-button'));
+ tag('t-pins',b=>/علّم مكانك/.test(t(b)));
+ tag('t-measure',b=>/قياس المسافة/.test(t(b)));
+ tag('t-3d',b=>/مباني 3D/.test(t(b)));
+}
 const SCREEN_PARTS=[
- ['place','#place','اسم المكان فوق'],
- ['compass','#compass','البوصلة'],
- ['hud','#hud','الارتفاع والسرعة والموقع'],
- ['minimap','#minimap','الخريطة الصغيرة'],
- ['altimeter','#altimeter','شريط الارتفاع'],
- ['regcard','#reg-card','بطاقة المحافظة'],
- ['legend','.legend-toggle','شرح الرموز'],
- ['mapkey','#map-key','مفتاح الدول عالجنب'],
- ['visits','#visits','زياراتك'],
- ['credits','#credits','المصادر'],
+ // [key, selector, Arabic label, group]
+ ['t-search','#tools [data-part="t-search"]','بحث','buttons'],
+ ['t-tour','#tools [data-part="t-tour"]','جولة بدولة','buttons'],
+ ['t-camera','#tools [data-part="t-camera"]','المنظور (الكاميرا)','buttons'],
+ ['t-pins','#tools [data-part="t-pins"]','أماكني','buttons'],
+ ['t-measure','#tools [data-part="t-measure"]','قياس المسافة','buttons'],
+ ['t-3d','#tools [data-part="t-3d"]','زر المباني 3D','buttons'],
+ ['mapkey','#map-key','الدول الظاهرة ومحافظاتها','boxes'],
+ ['place','#place','اسم المكان فوق','boxes'],
+ ['compass','#compass','البوصلة','boxes'],
+ ['minimap','#minimap','الخريطة الصغيرة','boxes'],
+ ['hud','#hud','الارتفاع والسرعة والموقع','boxes'],
+ ['altimeter','#altimeter','شريط الارتفاع','boxes'],
+ ['regcard','#reg-card','بطاقة المحافظة','boxes'],
+ ['legend','.legend-toggle','شرح الرموز','boxes'],
+ ['visits','#visits','زياراتك','boxes'],
+ ['credits','#credits','المصادر','boxes'],
 ];
-const SCREEN_DEFAULTS={
- phone:{place:1,compass:1,credits:1},
- tablet:{place:1,compass:1,hud:1,minimap:1,altimeter:1,regcard:1,mapkey:1,credits:1},
- desktop:Object.fromEntries(SCREEN_PARTS.map(([k])=>[k,1])),
-};
+const touchStart={'t-search':1,'t-tour':1,mapkey:1};
+const SCREEN_DEFAULTS={phone:touchStart,tablet:touchStart,desktop:Object.fromEntries(SCREEN_PARTS.map(([k])=>[k,1]))};
+const SCREEN_KEY='drone-screen2-'+DEVICE;   // "2": the 11 Dec starting set replaces earlier saved choices
 const screenParts=(()=>{
- const saved=(()=>{try{return JSON.parse(localStorage.getItem('drone-screen-'+DEVICE))||{};}catch(_){return {};}})();
+ const saved=(()=>{try{return JSON.parse(localStorage.getItem(SCREEN_KEY))||{};}catch(_){return {};}})();
  const out={};for(const [k] of SCREEN_PARTS)out[k]=k in saved?!!saved[k]:!!SCREEN_DEFAULTS[DEVICE][k];return out;
 })();
 {
@@ -31,21 +52,98 @@ const screenParts=(()=>{
  style.textContent=SCREEN_PARTS.map(([k,sel])=>`body.off-${k} ${sel}{display:none!important}`).join('');
  document.head.append(style);
 }
-function applyScreenParts(){for(const [k] of SCREEN_PARTS)document.body.classList.toggle('off-'+k,!screenParts[k]);}
+// On phones and tablets the boxes start right under whatever is shown at the top (name, compass), in any orientation.
+function placeDock(){
+ if(DEVICE==='desktop')return;
+ const dock=document.getElementById('hud-dock');if(!dock)return;   // made by polish.js, not in the HTML
+ let top=8;
+ for(const id of ['place','compass']){const el=$(id);if(!el||getComputedStyle(el).display==='none')continue;const r=el.getBoundingClientRect();if(r.height)top=Math.max(top,r.bottom+8);}
+ dock.style.top=Math.round(top)+'px';
+}
+function applyScreenParts(){
+ for(const [k] of SCREEN_PARTS)document.body.classList.toggle('off-'+k,!screenParts[k]);
+ placeDock();
+}
 applyScreenParts();
+addEventListener('resize',()=>requestAnimationFrame(placeDock));
+addEventListener('orientationchange',()=>setTimeout(placeDock,300));
+setTimeout(placeDock,1500);
+
+// --- settings panel in named sections
 {
- const name={phone:'الجوال',tablet:'الآيباد / التابلت',desktop:'الكمبيوتر'}[DEVICE];
- const box=document.createElement('fieldset');box.id='screen-parts';
- const title=document.createElement('legend');title.textContent='شو يبيّن عالشاشة — إعدادات '+name+' لحالها';
- box.append(title);
- for(const [k,,label] of SCREEN_PARTS){
+ const panel=$('settings-panel'),devName={phone:'الجوال',tablet:'الآيباد / التابلت',desktop:'الكمبيوتر'}[DEVICE];
+ const rowOf=id=>$(id)?.closest('label');
+ const section=(title,note)=>{
+  const d=document.createElement('details');d.className='set-group';
+  const s=document.createElement('summary');s.textContent=title;d.append(s);
+  if(note){const p=document.createElement('p');p.className='set-note';p.textContent=note;d.append(p);}
+  return d;
+ };
+ const checkbox=(k,label)=>{
   const row=document.createElement('label'),input=document.createElement('input');
   input.type='checkbox';input.checked=screenParts[k];
-  input.oninput=()=>{screenParts[k]=input.checked;applyScreenParts();try{localStorage.setItem('drone-screen-'+DEVICE,JSON.stringify(screenParts));}catch(_){}};
-  row.append(input,' '+label);box.append(row);
- }
- const note=document.createElement('p');note.textContent='أزرار التحكم (العصا والأسهم) بتضل ظاهرة دايماً، حتى مع «إخفاء كل شي».';
- box.append(note);
- const anchor=$('hideAll')?.closest('label');
- (anchor?anchor.parentNode:$('settings-panel')).insertBefore(box,anchor?anchor.nextSibling:null);
+  input.oninput=()=>{screenParts[k]=input.checked;applyScreenParts();try{localStorage.setItem(SCREEN_KEY,JSON.stringify(screenParts));}catch(_){}};
+  row.append(input,' '+label);return row;
+ };
+ const sub=text=>{const h=document.createElement('h4');h.textContent=text;return h;};
+ // 1. screen
+ const screenBox=section('شو يبيّن عالشاشة','لهالجهاز لحاله ('+devName+'). العصا والأسهم بيضلّوا ظاهرين دايماً، حتى مع «إخفاء كل شي».');
+ screenBox.append(sub('الأزرار'));
+ for(const [k,,label,g] of SCREEN_PARTS)if(g==='buttons')screenBox.append(checkbox(k,label));
+ screenBox.append(sub('الصناديق'));
+ for(const [k,,label,g] of SCREEN_PARTS)if(g==='boxes')screenBox.append(checkbox(k,label));
+ if(rowOf('hideAll'))screenBox.append(sub('كلّو مرة وحدة'),rowOf('hideAll'));
+ // 2. map
+ const mapBox=section('شو يبيّن عالخريطة');
+ for(const id of ['countryLayer','governorateLayer','citiesLayer','tint','cityNames','officialNames','officialGlow','transportNames','labelSize','nightMode'])if(rowOf(id))mapBox.append(rowOf(id));
+ const loadNote=[...panel.children].find(el=>el.tagName==='P'&&/بس الدول اللي عليها صح/.test(el.textContent));if(loadNote)mapBox.append(loadNote);
+ // 3. small map
+ const miniBox=section('الخريطة الصغيرة','بلا دولة مختارة بتفرجيك العالم حواليك ووين إنت.');
+ for(const id of ['mapScale','mapRotate'])if(rowOf(id))miniBox.append(rowOf(id));
+ // 4. controls
+ const ctlBox=section('التحكم والحساسية');
+ const sens=rowOf('sensitivity');
+ if(sens&&DEVICE!=='desktop'){const t=[...sens.childNodes].find(n=>n.nodeType===3&&/حساسية/.test(n.textContent));if(t)t.textContent='حساسية اللمس (اللفّ بالإصبع) ';}
+ for(const id of ['sensitivity','speed','invertMouseY'])if(rowOf(id))ctlBox.append(rowOf(id));
+ // 5. camera and motion
+ const camBox=section('الكاميرا والحركة');
+ for(const id of ['reduceMotion','cameraBank'])if(rowOf(id))camBox.append(rowOf(id));
+ // 6. sound
+ const soundBox=section('الصوت');
+ const soundRow=[...panel.querySelectorAll(':scope > label')].find(l=>/صوت/.test(l.textContent));
+ if(soundRow){const next=soundRow.nextElementSibling;soundBox.append(soundRow);if(next&&next.tagName==='SMALL')soundBox.append(next);}
+ // 7. countries list (kept for whoever still shows it) and anything left over
+ const otherBox=section('غير هيك');
+ const head=panel.querySelector('[data-close]');
+ const groups=[screenBox,mapBox,miniBox,ctlBox,camBox,soundBox];
+ for(const el of [...panel.children])if(el!==head&&el.tagName!=='H2'&&!groups.includes(el)&&getComputedStyle(el).display!=='none'&&el.textContent.trim())otherBox.append(el);
+ if(otherBox.children.length>1)groups.push(otherBox);
+ head.after(...groups);
+ screenBox.open=true;
+}
+
+// --- no page zoom on touch screens (double tap / pinch got the iPad stuck zoomed in)
+if(DEVICE!=='desktop'){
+ const vp=document.querySelector('meta[name="viewport"]');
+ if(vp)vp.content='width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover';
+ for(const ev of ['gesturestart','gesturechange','gestureend'])document.addEventListener(ev,e=>e.preventDefault(),{passive:false});
+ document.addEventListener('dblclick',e=>e.preventDefault(),{passive:false});
+ let lastTouch=0;
+ // double taps on buttons and the countries box still count (they use clicks); only the bare view is guarded
+ document.addEventListener('touchend',e=>{const now=Date.now();if(now-lastTouch<350&&!e.target.closest('button,input,textarea,select,a,label,summary,#map-key,.panel,.plabel'))e.preventDefault();lastTouch=now;},{passive:false});
+ document.addEventListener('touchmove',e=>{if(e.touches.length>1)e.preventDefault();},{passive:false});
+}
+
+// --- full screen like a game (owner, 11 Dec): on phones and tablets the first touch on the view or the controls
+// asks the browser for full screen (Android, iPad). Opened from the home-screen icon (manifest.webmanifest) it is
+// already full screen; iPhone Safari only allows that home-screen way.
+if(DEVICE!=='desktop'){
+ const standalone=matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches||navigator.standalone;
+ const goFull=()=>{
+  if(standalone||document.fullscreenElement||document.webkitFullscreenElement)return;
+  const el=document.documentElement,req=el.requestFullscreen||el.webkitRequestFullscreen;
+  if(!req)return;
+  try{const p=req.call(el,{navigationUI:'hide'});p?.catch?.(()=>{});}catch(_){}
+ };
+ for(const id of ['c','touch'])document.getElementById(id)?.addEventListener('pointerup',goFull);
 }

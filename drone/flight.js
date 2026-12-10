@@ -97,7 +97,7 @@ scene.preRender.addEventListener(() => {
   if (document.hidden) return;
   const now = performance.now(), dt = Math.min(0.1, (now - last) / 1000); last = now;
   measureFrame(now); advanceVisibleTimers(dt);
-  const moveBoost = movementAmount('TouchMove',6);
+  const moveBoost = keys.has('TouchMove') ? Math.max(movementAmount('TouchMove',6), GEAR_SPEED[touchGear] || 1) : 0;   // stick gear (flight-ui.js)
   const fwd = touch.f * moveBoost + movementAmount('KeyW',6) - movementAmount('KeyS',6);
   const side = touch.s * moveBoost + movementAmount('KeyD',6) - movementAmount('KeyA',6);
   const descent = Math.max(movementAmount('ShiftLeft',5),movementAmount('ShiftRight',5));

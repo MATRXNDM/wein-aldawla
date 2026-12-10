@@ -137,6 +137,26 @@ function sampleGroundHeight(now){
   }
   return groundSampleValue;
 }
+// World small map (owner's request): with no ticked country on the small map, show the world's coasts and borders
+// around the drone (world-mini.json from make-world-mini.mjs), the drone in the middle.
+let worldMini=null,worldMiniAsked=false;
+function worldMiniPaths(){
+  if(!worldMiniAsked){worldMiniAsked=true;fetch('world-mini.json').then(r=>{if(!r.ok)throw Error(r.status);return r.json();}).then(j=>{
+    const lines=new Path2D(),land=new Path2D();
+    const add=(path,a,close)=>{for(let i=0;i<a.length;i+=2){if(i&&Math.abs(a[i]-a[i-2])>180)path.moveTo(a[i],a[i+1]);else if(i)path.lineTo(a[i],a[i+1]);else path.moveTo(a[i],a[i+1]);}if(close)path.closePath();};
+    for(const a of j.land)add(land,a,true);for(const a of j.lines)add(lines,a,false);
+    worldMini={lines,land};uiTime=-Infinity;
+  }).catch(()=>{worldMiniAsked=false;});}
+  return worldMini;
+}
+const WORLD_MINI_SPAN=30;   // degrees of latitude across the small map
+function drawWorldMini(ctx){
+  const w=worldMiniPaths();if(!w)return;
+  const scale=360/WORLD_MINI_SPAN,cos=Math.max(.2,Math.cos(st.lat*Math.PI/180));
+  const m=new DOMMatrix([cos*scale,0,0,-scale,180-st.lon*cos*scale,180+st.lat*scale]);
+  const land=new Path2D(),lines=new Path2D();land.addPath(w.land,m);lines.addPath(w.lines,m);
+  ctx.fillStyle='#2f5a45aa';ctx.fill(land,'evenodd');ctx.strokeStyle='#d8e6f0';ctx.lineWidth=1.5;ctx.stroke(lines);
+}
 function updateNavigation(now) {
   if (document.hidden) return;
   if (now-uiTime < 200) return; uiTime = now;
@@ -146,15 +166,17 @@ function updateNavigation(now) {
   ctx.setTransform(canvas.width/360,0,0,canvas.height/360,0,0); ctx.clearRect(0,0,360,360);
   const mapAngle = prefs.mapRotate ? -st.heading : 0, mapFit = prefs.mapRotate ? Math.SQRT1_2 : 1;
   ctx.save(); ctx.translate(180,180); ctx.rotate(mapAngle); ctx.scale(mapFit,mapFit); ctx.translate(-180,-180);
-  for (const {f,path} of miniPaths) {
+  const worldMode = !mapProject || prefs.governorateLayer === false || (miniPaths.length > 0 && !miniPaths.some(p => countrySelected(p.f.properties.iso)));
+  if (worldMode) drawWorldMini(ctx);
+  else for (const {f,path} of miniPaths) {
     if(!countrySelected(f.properties.iso)||!prefs.governorateLayer)continue;
     ctx.strokeStyle = f.color.toCssColorString(); ctx.lineWidth = 2;
     const visited = visitedRegions.has(f.properties.key);
     if (f === here.reg || visited) { ctx.fillStyle = f.color.withAlpha(f === here.reg ? (visited ? .38 : .25) : .18).toCssColorString(); ctx.fill(path,'evenodd'); } ctx.stroke(path);
   }
   ctx.restore();
-  if (mapProject) {
-    let [x,y] = mapProject(st.lon,st.lat);
+  if (worldMode || mapProject) {
+    let [x,y] = worldMode ? [180,180] : mapProject(st.lon,st.lat);
     const dx=x-180, dy=y-180;
     x=180+mapFit*(dx*Math.cos(mapAngle)-dy*Math.sin(mapAngle));
     y=180+mapFit*(dx*Math.sin(mapAngle)+dy*Math.cos(mapAngle));
@@ -164,7 +186,7 @@ function updateNavigation(now) {
   }
   ctx.fillStyle='white'; ctx.font='22px system-ui'; ctx.textAlign='center';
   ctx.fillText('ش',180+155*Math.sin(mapAngle),180-155*Math.cos(mapAngle));
-  if (prefs.mapScale && mapPixelsPerKm) {
+  if (prefs.mapScale && mapPixelsPerKm && !worldMode) {
     // Approximate scale at the projection's central latitude, in logical canvas pixels.
     const px=mapPixelsPerKm*mapFit, raw=90/px, power=10**Math.floor(Math.log10(raw));
     const km=([5,2,1].find(n => n*power<=raw) || 1)*power, width=km*px;
@@ -185,6 +207,8 @@ function updateNavigation(now) {
   shadow.style.display='block'; shadow.style.opacity=String(.8*(1-(st.h-g)/600));
   shadow.style.transform=`translate(${screen.x}px,${screen.y}px) translate(-50%,-50%)`;
 }
+let touchGear=(()=>{try{const g=parseInt(localStorage.getItem('drone-gear'),10);return g>=1&&g<=3?g:1;}catch(_){return 1;}})();
+const GEAR_SPEED=[0,1,2,6];
 if (coarse) {
   function bindDrag(el,move,end,control) {
     let id = null;
@@ -198,6 +222,19 @@ if (coarse) {
     const b=$('joystick').getBoundingClientRect();let x=(e.clientX-b.left-b.width/2)/40,y=(e.clientY-b.top-b.height/2)/40;
     const length=Math.max(1,Math.hypot(x,y));x/=length;y/=length;touch.s=x;touch.f=-y;$('stick').style.transform=`translate(${x*36}px,${y*36}px)`;
   },()=>{touch.s=touch.f=0;$('stick').style.transform='';},'TouchMove');
+  // Speed gear (owner, 11 Dec): two quick taps on the middle of the stick switch 1 → 2 → 3 → 1; the small badge
+  // beside the stick shows it. Gear 2 doubles the stick's speed, gear 3 is the ×6 speed (flight.js, moveBoost).
+  const gearBadge=document.createElement('div');gearBadge.id='gear-badge';$('touch').append(gearBadge);
+  const showGear=()=>{gearBadge.textContent='سرعة '+touchGear;};showGear();
+  let tapStart=0,tapMoved=false,lastGearTap=0;
+  $('joystick').addEventListener('pointerdown',e=>{const b=$('joystick').getBoundingClientRect();tapStart=Math.hypot(e.clientX-b.left-b.width/2,e.clientY-b.top-b.height/2)<b.width*.3?performance.now():0;tapMoved=false;});
+  $('joystick').addEventListener('pointermove',()=>{if(tapStart&&(Math.abs(touch.f)>.5||Math.abs(touch.s)>.5))tapMoved=true;});
+  $('joystick').addEventListener('pointerup',()=>{
+    if(!tapStart||tapMoved||performance.now()-tapStart>300)return;
+    const now=performance.now();
+    if(now-lastGearTap<450){touchGear=touchGear%3+1;lastGearTap=0;showGear();try{localStorage.setItem('drone-gear',String(touchGear));}catch(_){}if(typeof toast==='function')toast('سرعة '+touchGear);}
+    else lastGearTap=now;
+  });
   // Look around: drag anywhere on the 3D view (owner's request: no separate «اسحب لتلفّ» box). One finger only; the
   // joystick and the arrows capture their own touches, so they never turn the camera.
   let lookId=null,lx=0,ly=0;
