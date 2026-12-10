@@ -1,2 +1,2 @@
 ﻿// Site token (separate Cesium account, limited to the GitHub Pages address).
-window.CESIUM_TOKEN = "SITE-TOKEN-NOT-SET-YET";
+window.CESIUM_TOKEN = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJub25jZSI6IkM4MEZScnBzREJPTFdhQVQiLCJqdGkiOiIwM2IzYThhMy0zZDU3LTRkNjItYTI5MC02MzY2ZmFhYjkyNGEiLCJpZCI6NTY2NDgwLCJzdWIiOiJNYXRyaXgxNjUxIiwiaXNzIjoiaHR0cHM6Ly9hcGkuY2VzaXVtLmNvbSIsImF1ZCI6IlVudGl0bGVkIiwiaWF0IjoxNzk2OTQ0MTUzfQ.4TgAf5XRu2jnzrRr3NGwyj4aQApW3nYxAu17yFc9kO0";
