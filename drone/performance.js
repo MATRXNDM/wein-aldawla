@@ -79,12 +79,15 @@ document.body.append(debugBox);
 // makes the drone look pixelated). FXAA smooths the drone's edges cheaply while resolution is full.
 const QUALITY_LEVELS = [{scale:1,sse:0,aa:true},{scale:1,sse:8,aa:true},{scale:1,sse:16,aa:true},{scale:.87,sse:20,aa:false},{scale:.75,sse:24,aa:false}];
 const quality = {level:0, scale:1, sse:0, checked:0, slow:0, fast:0, holdUntil:0, raisedAt:-Infinity};
-function baseResolution() { return Math.min(1, 1.25/Math.max(.5, window.devicePixelRatio || 1)); }
+// Phones and tablets: 1.25 device pixels per CSS pixel looked pixelated on 3x phone screens (about a third of the
+// pixels), so touch screens draw 2 device pixels per CSS pixel and never give up resolution, only far detail.
+const touchScreen = matchMedia('(pointer: coarse)').matches;
+function baseResolution() { return Math.min(1, (touchScreen ? 2 : 1.25)/Math.max(.5, window.devicePixelRatio || 1)); }
 function setQuality(level, save) {
   quality.level = Math.max(0, Math.min(QUALITY_LEVELS.length-1, level));
   const q = QUALITY_LEVELS[quality.level]; quality.scale = q.scale; quality.sse = q.sse;
   scene.msaaSamples = 1; if (scene.postProcessStages?.fxaa) scene.postProcessStages.fxaa.enabled = !!q.aa;
-  viewer.resolutionScale = baseResolution()*q.scale;
+  viewer.resolutionScale = baseResolution()*(touchScreen ? 1 : q.scale);
   if (save) try { localStorage.setItem('drone-quality2', String(quality.level)); } catch (e) {}
 }
 try { const saved = parseInt(localStorage.getItem('drone-quality2'), 10); setQuality(Number.isFinite(saved) ? saved : 0); } catch (e) { setQuality(0); }

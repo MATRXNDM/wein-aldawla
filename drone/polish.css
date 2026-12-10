@@ -2,7 +2,8 @@
 #notice-stack{position:absolute;top:112px;left:50%;transform:translateX(-50%);z-index:40;width:min(420px,calc(100% - 24px));pointer-events:none}
 #notice-stack .box{position:relative;padding:10px;margin-bottom:6px;line-height:1.6;overflow-wrap:anywhere}
 @media(max-width:650px),(pointer:coarse){
-  #hud-dock{position:absolute;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-content:start;top:112px;left:8px;right:8px;bottom:calc(190px + env(safe-area-inset-bottom));overflow:auto;overscroll-behavior:contain}
+  #hud-dock{position:absolute;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-content:start;top:112px;left:8px;right:8px;bottom:auto;max-height:calc(100% - 112px - 190px - env(safe-area-inset-bottom));overflow:auto;overscroll-behavior:contain;pointer-events:none}
+  #hud-dock>*{pointer-events:auto}
   #hud-dock>.box,#hud-dock>#tools{position:static;transform:none;width:auto;max-width:none;min-width:0;max-height:none;margin:0;box-sizing:border-box;font-size:11px;padding:8px}
   #hud-dock>#tools,#hud-dock>#reg-card,#hud-dock>#credits{grid-column:1/-1}
   #hud-dock>#tools{padding:0}
@@ -15,8 +16,7 @@
   .panel{box-sizing:border-box;top:8px;bottom:calc(190px + env(safe-area-inset-bottom));left:8px;right:8px;transform:none;width:auto;max-height:none;overscroll-behavior:contain}
   #place{box-sizing:border-box;max-height:62px;overflow:auto;width:calc(100% - 16px);font-size:14px}
   #toast{max-width:calc(100% - 32px);white-space:normal;pointer-events:none;z-index:3}
-  #joystick,#lookpad{bottom:calc(22px + env(safe-area-inset-bottom))}
-  #touch-rise,#touch-fall{bottom:calc(147px + env(safe-area-inset-bottom))}
+  #joystick,#lift{bottom:calc(58px + env(safe-area-inset-bottom))}
   #notice-stack{top:8px}
 }
 @media(max-height:450px) and (pointer:coarse){
@@ -65,7 +65,7 @@ body.photo-mode #photo-exit{display:block}
 #country-search-status:empty{display:none}
 #country-fly:disabled{opacity:.55;cursor:default}
 
-#visible-countries{display:grid;grid-template-columns:1fr 1fr;gap:5px;max-height:200px;overflow:auto}#visible-countries button{text-align:right}#visible-countries .country-ticked{color:#7dffa4;border-color:#45d977;background:#16422b}#visible-country-search{box-sizing:border-box;width:100%}#restore-overlays{position:fixed;left:8px;top:8px;z-index:100;opacity:.4;padding:4px 8px}.hide-all> :not(#c):not(#restore-overlays):not(script){display:none!important}.hide-all #c .cesium-viewer-bottom,.hide-all #c .cesium-viewer-toolbar{visibility:hidden!important}
+#visible-countries{display:grid;grid-template-columns:1fr 1fr;gap:5px;max-height:200px;overflow:auto}#visible-countries button{text-align:right}#visible-countries .country-ticked{color:#7dffa4;border-color:#45d977;background:#16422b}#visible-country-search{box-sizing:border-box;width:100%}#restore-overlays{position:fixed;left:8px;top:8px;z-index:100;opacity:.4;padding:4px 8px}.hide-all> :not(#c):not(#restore-overlays):not(#touch):not(script){display:none!important}.hide-all #c .cesium-viewer-bottom,.hide-all #c .cesium-viewer-toolbar{visibility:hidden!important}
 
 /* Desktop layout (18 Nov): one panel per place, no overlaps.
    Left, top to bottom: map key (#map-key) ... visits, F3 hint, minimap, sources button.
@@ -99,3 +99,14 @@ body.photo-mode #photo-exit{display:block}
 .tour-info{pointer-events:auto;max-height:32vh;overflow:auto;line-height:1.6;font-size:13px}.tour-info[hidden]{display:none}
 .tour-info p{margin:4px 0}.tour-info .tour-desc{color:#ffe082}.tour-info a{color:#9cd2ff}
 .tour-info.tour-info-open{max-height:55vh}.tour-info .tour-more{margin-top:4px}.tour-info .tour-src{display:block;opacity:.6;font-size:11px;margin-top:6px}
+
+/* Screen-parts picker (screen-parts.js) and per-device layouts: dev-phone / dev-tablet / dev-desktop on <body>. */
+#screen-parts{display:grid;gap:6px;border:1px solid #ffffff40;border-radius:8px;margin:10px 0;padding:8px 10px}
+#screen-parts legend{padding:0 6px;font-weight:bold}#screen-parts p{margin:4px 0 0;font-size:12px;opacity:.8}
+/* tablet: the boxes sit in a column on the right instead of covering the whole width */
+body.dev-tablet #hud-dock{left:auto;right:12px;width:min(400px,46vw);top:100px;max-height:calc(100% - 100px - 230px - env(safe-area-inset-bottom))}
+body.dev-tablet #hud-dock>.box,body.dev-tablet #hud-dock>#tools{font-size:13px}
+body.dev-tablet #tools button{padding:9px 4px;font-size:14px}
+/* phone: smaller buttons so the view stays open */
+body.dev-phone #tools button{padding:5px 2px;font-size:12px}
+body.dev-phone #hud-dock{top:96px;gap:6px}

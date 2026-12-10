@@ -198,8 +198,18 @@ if (coarse) {
     const b=$('joystick').getBoundingClientRect();let x=(e.clientX-b.left-b.width/2)/40,y=(e.clientY-b.top-b.height/2)/40;
     const length=Math.max(1,Math.hypot(x,y));x/=length;y/=length;touch.s=x;touch.f=-y;$('stick').style.transform=`translate(${x*36}px,${y*36}px)`;
   },()=>{touch.s=touch.f=0;$('stick').style.transform='';},'TouchMove');
-  let lx=0,ly=0;
-  bindDrag($('lookpad'),(e,first)=>{if(!first && !flight && !panelOpen()){st.heading+=(e.clientX-lx)*.006*prefs.sensitivity;st.look=Math.max(-1.55,Math.min(-.05,st.look-(e.clientY-ly)*.004*prefs.sensitivity));aim.heading=st.heading;aim.look=st.look;}lx=e.clientX;ly=e.clientY;},()=>{});
+  // Look around: drag anywhere on the 3D view (owner's request: no separate «اسحب لتلفّ» box). One finger only; the
+  // joystick and the arrows capture their own touches, so they never turn the camera.
+  let lookId=null,lx=0,ly=0;
+  const view=$('c');view.style.touchAction='none';
+  view.addEventListener('pointerdown',e=>{if(lookId!==null||e.pointerType==='mouse'||photoMode||panelOpen()||flight)return;lookId=e.pointerId;lx=e.clientX;ly=e.clientY;try{view.setPointerCapture(lookId);}catch(_){}});
+  view.addEventListener('pointermove',e=>{
+   if(e.pointerId!==lookId)return;
+   if(!flight&&!panelOpen()){st.heading+=(e.clientX-lx)*.006*prefs.sensitivity;st.look=Math.max(-1.55,Math.min(-.05,st.look-(e.clientY-ly)*.004*prefs.sensitivity));aim.heading=st.heading;aim.look=st.look;}
+   lx=e.clientX;ly=e.clientY;
+  });
+  for(const event of ['pointerup','pointercancel','lostpointercapture'])view.addEventListener(event,e=>{if(e.pointerId===lookId)lookId=null;});
+  touchResets.push(()=>{lookId=null;});
   bindDrag($('touch-rise'),()=>{},()=>{},'TouchRise');bindDrag($('touch-fall'),()=>{},()=>{},'TouchFall');
   addEventListener('blur',resetInput);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)resetInput();});

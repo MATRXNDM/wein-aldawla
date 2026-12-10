@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="ar" dir="rtl"><head><meta name="game-version" content="20261210230947"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="ar" dir="rtl"><head><meta name="game-version" content="20261210233930"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>درون فوق الدول</title>
 <script src="https://cdn.jsdelivr.net/npm/cesium@1.122.0/Build/Cesium/Cesium.js"></script>
 <link href="https://cdn.jsdelivr.net/npm/cesium@1.122.0/Build/Cesium/Widgets/widgets.css" rel="stylesheet">
-<script src="token.js?v=20261210230947"></script>
+<script src="token.js?v=20261210233930"></script>
 <style>
 html,body,#c{margin:0;height:100%;overflow:hidden;font-family:system-ui,"Segoe UI",Tahoma,sans-serif;background:#000}
 .box{position:absolute;background:rgba(18,26,38,.78);color:#fff;border:1px solid #ffffff26;border-radius:12px;box-shadow:0 4px 18px #0003}
@@ -44,8 +44,8 @@ button,select,input{font:inherit}button{cursor:pointer;background:#24394b;color:
 #touch{display:none;position:absolute;inset:0;pointer-events:none}#touch>*{pointer-events:auto;touch-action:none;user-select:none}
 #joystick{position:absolute;bottom:22px;left:24px;width:112px;height:112px;border:1px solid #fff8;border-radius:50%;background:#14233470}
 #stick{position:absolute;left:36px;top:36px;width:40px;height:40px;border-radius:50%;background:#ffffff70;pointer-events:none}
-#lookpad{position:absolute;bottom:22px;right:24px;width:130px;height:112px;border:1px solid #fff8;border-radius:16px;background:#14233450;color:white;display:grid;place-items:center}
-#touch-rise{position:absolute;bottom:147px;right:90px}#touch-fall{position:absolute;bottom:147px;right:24px}
+#lift{position:absolute;bottom:22px;right:20px;display:flex;flex-direction:column;gap:12px}#lift button{width:64px;height:64px;padding:0;border-radius:50%;font-size:26px;line-height:1;background:#142334b0;color:#fff;border:1px solid #fff8;touch-action:none;user-select:none;-webkit-user-select:none}#lift button:active{background:#2c6da0}
+body.dev-tablet #joystick{width:150px;height:150px;bottom:64px;left:30px}body.dev-tablet #stick{left:50px;top:50px;width:50px;height:50px}body.dev-tablet #lift{bottom:64px;right:28px;gap:16px}body.dev-tablet #lift button{width:80px;height:80px;font-size:32px}
 @media(pointer:coarse){#touch{display:block}#keys{display:none}#minimap{bottom:150px;width:130px;height:130px}#hud{bottom:210px;font-size:11px}}
 @media(max-width:650px){#credits{top:auto;bottom:0;left:0;max-width:170px;font-size:8px;padding:3px}#legend{top:112px;font-size:10px;padding:5px}#reg-card{top:362px;max-width:180px;font-size:12px}#place{font-size:15px;max-width:90vw;white-space:normal}#keys{display:none}}
 #hud{direction:rtl;min-width:180px;padding:12px}
@@ -71,7 +71,7 @@ button,select,input{font:inherit}button{cursor:pointer;background:#24394b;color:
 .plabel.clickable{font-family:inherit;line-height:normal}
 #visits{left:14px;bottom:292px;padding:8px 10px;font-size:12px;pointer-events:none}
 #reg-card{max-height:45vh;overflow:auto;pointer-events:auto}
-</style><link rel="stylesheet" href="polish.css?v=20261210230947"></head>
+</style><link rel="stylesheet" href="polish.css?v=20261210233930"></head>
 <body><div id="c"></div>
 <div id="loading" role="status"><div class="box">عم نجهّز المنظر…<br><small>ناطرين أول جزء من الخريطة</small></div></div>
 <div id="place" class="box">…</div><div id="toast" class="box"></div>
@@ -89,7 +89,7 @@ button,select,input{font:inherit}button{cursor:pointer;background:#24394b;color:
 <p>C أو زر «الكاميرا»: بدّل بين ورا الدرون، خريطة من فوق، ومن عين الدرون. بمنظر عين الدرون الموديل بيختفي، والعجلة بتأثّر عالمنظرين التانيين.</p>
 <p>/ أو «بحث»: دوّر باسم عربي أو إنجليزي واختار النتيجة لتطير لعندها. T أو «تنقّل»: قائمة المحافظات. R أو «البداية»: ارجع لنقطة البداية.</p>
 <p>I أو «معلومات»: بطاقة المحافظة. O أو ⚙: حساسية الماوس وسرعة الطيران وإظهار الأسامي والمرافق وتلوين المحافظات. H أو ؟: هالمساعدة. F3: قياس الأداء.</p>
-<p>عالتلفون: العصا عالشمال للحركة، اسحب بالمربع عاليمين لتلفّ، وزرّي «طلوع» و«نزول» للارتفاع. لمستين سريعتين مع تثبيت التانية بيعطوك ضعف السرعة. ٣ لمسات مع تثبيت التالتة عالعصا بيعطوك ٦ أضعاف السرعة، وعلى زر الطلوع أو النزول بيعطوك ٥ أضعافها. ترك اللمسة بينهي التسريع. «شرح الرموز» بيفتح وبيطوي الشرح تحت الأزرار. الخريطة الصغيرة بتفرجي مكانك واتجاهك، والبوصلة فوق بتفرجي الاتجاه.</p></section>
+<p>عالتلفون: العصا عالشمال للحركة، اسحب بإصبعك بأي مكان عالشاشة لتلفّ، والسهمين ▲▼ عاليمين للطلوع والنزول. لمستين سريعتين مع تثبيت التانية بيعطوك ضعف السرعة. ٣ لمسات مع تثبيت التالتة عالعصا بيعطوك ٦ أضعاف السرعة، وعلى سهم الطلوع أو النزول بيعطوك ٥ أضعافها. ترك اللمسة بينهي التسريع. «شرح الرموز» بيفتح وبيطوي الشرح تحت الأزرار. الخريطة الصغيرة بتفرجي مكانك واتجاهك، والبوصلة فوق بتفرجي الاتجاه.</p></section>
 <section id="search-panel" class="box panel" hidden role="dialog" aria-modal="true" aria-label="دوّر على مكان"><h2>دوّر على مكان</h2><button data-close>سكّر</button><label for="search-input">اسم المحافظة أو المدينة أو المكان</label><input id="search-input" type="search" autocomplete="off" placeholder="اكتب بالعربي أو بالإنجليزي"><div id="search-status" role="status"></div><div id="search-results"></div></section>
 <section id="teleport-panel" class="box panel" hidden aria-label="تنقّل لمحافظة"><h2>وين بدّك تروح؟</h2><button data-close>سكّر</button><label for="country-search">دوّر عالدولة بالاسم أو رمزها</label><input id="country-search" type="search" autocomplete="off" placeholder="اسم الدولة أو رمزها" aria-controls="country-picker"><p id="country-search-status" role="status"></p><label for="country-picker">اختار دولة حسب القارة</label><select id="country-picker"></select><button id="country-fly">طير لهالدولة</button><div id="destinations">عم نحمّل المحافظات…</div></section>
 <section id="pins-panel" class="box panel" hidden aria-label="أماكني"><h2>أماكني</h2><button data-close>سكّر</button><p>علّم المكان اللي إنت فوقه هلأ باسم من عندك، وارجعله بكبسة. (B)</p><form id="pin-form"><input id="pin-name" maxlength="40" placeholder="اسم المكان" autocomplete="off"><button type="submit">📍 علّم هون</button></form><p id="pin-status" role="status"></p><div id="pin-list"></div></section>
@@ -103,7 +103,7 @@ button,select,input{font:inherit}button{cursor:pointer;background:#24394b;color:
 <label>حساسية الماوس <output id="sensitivity-value"></output><input id="sensitivity" type="range" min="0.3" max="3" step="0.1"></label>
 <label>سرعة الطيران <output id="speed-value"></output><input id="speed" type="range" min="0.5" max="3" step="0.1"></label>
 <label><input id="cityNames" type="checkbox"> أسامي المدن</label><label><input id="officialNames" type="checkbox"> السفارات والوزارات</label><label><input id="transportNames" type="checkbox"> المطارات والموانئ والمحطات</label><label><input id="mapScale" type="checkbox"> مقياس المسافة بالخريطة (تقريبي)</label><label><input id="mapRotate" type="checkbox"> لفّ الخريطة مع اتجاه الدرون</label><label><input id="nightMode" type="checkbox"> منظر ليلي</label><label><input id="tint" type="checkbox"> تلوين المحافظات</label></section>
-<button id="restore-overlays" hidden aria-label="رجّع الواجهة — X">◉</button><div id="touch"><div id="joystick" aria-label="تحريك الدرون"><div id="stick"></div></div><div id="lookpad">اسحب لتلفّ</div><button id="touch-rise">طلوع</button><button id="touch-fall">نزول</button></div>
+<button id="restore-overlays" hidden aria-label="رجّع الواجهة — X">◉</button><div id="touch"><div id="joystick" aria-label="تحريك الدرون"><div id="stick"></div></div><div id="lift"><button id="touch-rise" aria-label="طلوع">▲</button><button id="touch-fall" aria-label="نزول">▼</button></div></div>
 <div id="hud" class="box"><span id="boost-badge" hidden>⚡ سريع</span><div id="hud-readout"></div><label for="coordinates">موقعك: خط العرض، خط الطول</label><input id="coordinates" readonly dir="ltr" aria-label="إحداثيات الدرون؛ اضغط وحدّد وانسخ"><div id="speed-track" title="السرعة مقارنة بأقصى سرعة متاحة بهالارتفاع"><div id="speed-fill"></div></div></div>
 <div id="altimeter" class="box" title="الارتفاع فوق الأرض؛ الشريط بيمتلي عند ١٠ آلاف متر">فوق الأرض<div id="altitude-track"><div id="altitude-fill"></div></div><span id="altitude-value">…</span></div>
 <div id="debug-hint" class="box" style="left:14px;bottom:260px;padding:4px 8px;font-size:11px">F3 · قياس الأداء</div>
@@ -116,15 +116,16 @@ button,select,input{font:inherit}button{cursor:pointer;background:#24394b;color:
   مباني 3D بالدول العربية: <a href="https://overturemaps.org/" target="_blank" rel="noopener">Overture Maps</a> — © OpenStreetMap وMicrosoft (ODbL)<br>
   الدرون: "<a href="https://sketchfab.com/3d-models/quadrocopter-2-6885c5f1a68148e1b2b3a4f69b8b3d70" target="_blank" rel="noopener">Quadrocopter 2</a>" — yanix, CC BY 4.0<br>
 </div>
-<script src="geo-data.js?v=20261210230947"></script>
-<script src="polish.js?v=20261210230947"></script>
-<script src="core.js?v=20261210230947"></script><script src="regions-runtime.js?v=20261210230947"></script><script src="country-picker.js?v=20261210230947"></script><script src="countries-ui.js?v=20261210230947"></script><script src="performance.js?v=20261210230947"></script><script src="flight-ui.js?v=20261210230947"></script><script src="usability.js?v=20261210230947"></script><script src="visit-info.js?v=20261210230947"></script><script src="game-feel.js?v=20261210230947"></script><script src="places.js?v=20261210230947"></script>
-<script src="explore.js?v=20261210230947"></script>
-<script src="comfort.js?v=20261210230947"></script>
-<script src="richer-flight.js?v=20261210230947"></script>
-<script src="selection-ui.js?v=20261210230947"></script>
-<script src="countries-lazy.js?v=20261210230947"></script>
-<script src="osm-buildings.js?v=20261210230947"></script>
-<script src="find-ui.js?v=20261210230947"></script>
-<script src="flight.js?v=20261210230947"></script>
-<script src="update-check.js?v=20261210230947"></script></body></html>
+<script src="geo-data.js?v=20261210233930"></script>
+<script src="polish.js?v=20261210233930"></script>
+<script src="core.js?v=20261210233930"></script><script src="regions-runtime.js?v=20261210233930"></script><script src="country-picker.js?v=20261210233930"></script><script src="countries-ui.js?v=20261210233930"></script><script src="performance.js?v=20261210233930"></script><script src="flight-ui.js?v=20261210233930"></script><script src="usability.js?v=20261210233930"></script><script src="visit-info.js?v=20261210233930"></script><script src="game-feel.js?v=20261210233930"></script><script src="places.js?v=20261210233930"></script>
+<script src="explore.js?v=20261210233930"></script>
+<script src="comfort.js?v=20261210233930"></script>
+<script src="richer-flight.js?v=20261210233930"></script>
+<script src="selection-ui.js?v=20261210233930"></script>
+<script src="countries-lazy.js?v=20261210233930"></script>
+<script src="osm-buildings.js?v=20261210233930"></script>
+<script src="find-ui.js?v=20261210233930"></script>
+<script src="flight.js?v=20261210233930"></script>
+<script src="screen-parts.js?v=20261210233930"></script>
+<script src="update-check.js?v=20261210233930"></script></body></html>
