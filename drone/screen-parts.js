@@ -10,6 +10,33 @@ const DEVICE=(()=>{
 })();
 document.body.classList.add('dev-'+DEVICE);
 
+// --- «⛶ شاشة كاملة» (owner, 11 Dec: a tap on the map did not take the iPad full screen). A real button press is
+// what Safari accepts; where the page cannot go full screen (iPhone, some iPads) it explains the home-screen way.
+if(DEVICE!=='desktop'){
+ const standalone=matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches||navigator.standalone;
+ if(!standalone){
+  const fb=document.createElement('button');fb.dataset.part='t-full';fb.title='شاشة كاملة';
+  const isFull=()=>!!(document.fullscreenElement||document.webkitFullscreenElement);
+  const label=()=>{fb.textContent=isFull()?'⛶ اطلع من الشاشة الكاملة':'⛶ شاشة كاملة';};label();
+  const hint=()=>{
+   const back=document.createElement('div');back.className='ask-back';
+   const box=document.createElement('div');box.className='ask-box box';
+   const p=document.createElement('p');p.textContent='المتصفح هون ما بيسمح للموقع يفتح شاشة كاملة. الحل: اكبس زر المشاركة ⬆️ بالمتصفح، بعدين «إضافة إلى الشاشة الرئيسية». بتطلع أيقونة «درون»، وافتح اللعبة منها: بتفتح بشاشة كاملة بلا شريط العنوان.';
+   const ok=document.createElement('button');ok.textContent='تمام';ok.className='ask-yes';ok.onclick=()=>back.remove();
+   const row=document.createElement('div');row.className='ask-row';row.append(ok);box.append(p,row);back.append(box);document.body.append(back);
+  };
+  fb.onclick=async()=>{
+   if(isFull()){try{await (document.exitFullscreen||document.webkitExitFullscreen).call(document);}catch(_){}label();return;}
+   const el=document.documentElement,req=el.requestFullscreen||el.webkitRequestFullscreen;
+   if(!req){hint();return;}
+   // don't wait on the request: some browsers never answer it; look again a moment later instead
+   try{const p=req.call(el);p?.catch?.(()=>{});}catch(_){}
+   setTimeout(()=>{label();if(!isFull())hint();},800);
+  };
+  for(const ev of ['fullscreenchange','webkitfullscreenchange'])document.addEventListener(ev,label);
+  document.getElementById('tools')?.prepend(fb);
+ }
+}
 // --- tool buttons get a part name (they are made by several files, without ids)
 {
  const tag=(part,test)=>{for(const b of document.querySelectorAll('#tools button'))if(test(b))b.dataset.part=part;};
@@ -23,6 +50,7 @@ document.body.classList.add('dev-'+DEVICE);
 }
 const SCREEN_PARTS=[
  // [key, selector, Arabic label, group]
+ ['t-full','#tools [data-part="t-full"]','شاشة كاملة','buttons'],
  ['t-search','#tools [data-part="t-search"]','بحث','buttons'],
  ['t-tour','#tools [data-part="t-tour"]','جولة بدولة','buttons'],
  ['t-camera','#tools [data-part="t-camera"]','المنظور (الكاميرا)','buttons'],
@@ -40,9 +68,9 @@ const SCREEN_PARTS=[
  ['visits','#visits','زياراتك','boxes'],
  ['credits','#credits','المصادر','boxes'],
 ];
-const touchStart={'t-search':1,'t-tour':1,'t-pins':1,mapkey:1};
+const touchStart={'t-full':1,'t-search':1,'t-tour':1,'t-pins':1,mapkey:1};
 const SCREEN_DEFAULTS={phone:touchStart,tablet:touchStart,desktop:Object.fromEntries(SCREEN_PARTS.map(([k])=>[k,1]))};
-const SCREEN_KEY='drone-screen3-'+DEVICE;   // "3": the newest starting set (11 Dec, with أماكني) replaces earlier saved choices
+const SCREEN_KEY='drone-screen4-'+DEVICE;   // bumped when the starting set changes (4: 11 Dec, with the full-screen button)
 const screenParts=(()=>{
  const saved=(()=>{try{return JSON.parse(localStorage.getItem(SCREEN_KEY))||{};}catch(_){return {};}})();
  const out={};for(const [k] of SCREEN_PARTS)out[k]=k in saved?!!saved[k]:!!SCREEN_DEFAULTS[DEVICE][k];return out;

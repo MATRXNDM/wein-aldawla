@@ -149,3 +149,6 @@ body.dev-tablet #gear-badge{left:30px;bottom:calc(222px + env(safe-area-inset-bo
 /* phones / tablets: the page itself never scrolls (Safari moved it up after the keyboard) */
 body.dev-phone,body.dev-tablet{position:fixed;inset:0;width:100%;height:100%;overscroll-behavior:none}
 html:has(body.dev-phone),html:has(body.dev-tablet){overscroll-behavior:none}
+/* phones / tablets: pressing the view must not select the page (Safari painted it blue with a selection pin) */
+body.dev-phone,body.dev-tablet,body.dev-phone *,body.dev-tablet *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+body.dev-phone input,body.dev-tablet input,body.dev-phone textarea,body.dev-tablet textarea,body.dev-phone pre.diag,body.dev-tablet pre.diag{-webkit-user-select:text;user-select:text}
