@@ -35,6 +35,8 @@ async function loadMapData() {
     mapFailures.push({time:new Date().toLocaleTimeString('ar'),msg:String(e?.message||e||'').slice(0,160),url:String(e?.url||'').replace(/[?#].*/,'').slice(-60)});
     if (mapFailures.length > 20) mapFailures.shift();
     showLoadFailure('في أجزاء من الخريطة ما تحمّلت؛ تأكّد من الاتصال وصلاحية المفتاح. رح نكمّل بالأجزاء المتاحة. (السبب بالإعدادات ← فحص الخريطة)');
+    clearTimeout(window.mapFailureHide);   // a partial failure: the notice goes away by itself
+    window.mapFailureHide = setTimeout(() => { if (typeof loadNotice !== 'undefined') loadNotice.hidden = true; }, 12000);
   });
   // Reveal only after selected tile content has reached a completed render.
   let tileSeen = false;

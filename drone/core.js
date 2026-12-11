@@ -55,6 +55,21 @@ Cesium.RequestScheduler.maximumRequestsPerServer=8;
 // fill the landing area sooner. Decoding runs in workers, so the frame rate is not touched.
 Cesium.RequestScheduler.maximumRequests=40;
 Cesium.RequestScheduler.requestsByServer['tile.googleapis.com:443']=24;
+// A map tile request that drops (a phone's network blip: "Request has failed.") is not retried by Cesium, and that
+// patch of the map then stays empty for the whole visit. Retry Google tile requests up to 4 times, waiting a little
+// longer each time; real refusals (4xx: key or quota) are not retried.
+{
+  const retryOnError = Cesium.Resource.prototype.retryOnError;
+  Cesium.Resource.prototype.retryOnError = function (error) {
+    const status = error?.statusCode;
+    if (/tile\.googleapis\.com/.test(this.url) && !(status >= 400 && status < 500) && (this._tileRetries || 0) < 4) {
+      this._tileRetries = (this._tileRetries || 0) + 1;
+      const wait = 600 * this._tileRetries;
+      return new Promise(resolve => setTimeout(() => resolve(true), wait));
+    }
+    return retryOnError.call(this, error);
+  };
+}
 let tiles = null, OFFICIAL = [];
 let REG = [], CITY = [], PLACES = [], here = { reg: null, city: null };
 let hiReg = [], hiCity = [];
