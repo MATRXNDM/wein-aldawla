@@ -146,3 +146,6 @@ body.dev-tablet #gear-badge{left:30px;bottom:calc(222px + env(safe-area-inset-bo
 .set-group>button{margin:4px 12px 10px}
 /* iPad turned sideways: the stick sits higher (owner, 11 Dec) */
 @media (orientation:landscape){body.dev-tablet #joystick{bottom:calc(150px + env(safe-area-inset-bottom))}body.dev-tablet #gear-badge{bottom:calc(308px + env(safe-area-inset-bottom))}}
+/* phones / tablets: the page itself never scrolls (Safari moved it up after the keyboard) */
+body.dev-phone,body.dev-tablet{position:fixed;inset:0;width:100%;height:100%;overscroll-behavior:none}
+html:has(body.dev-phone),html:has(body.dev-tablet){overscroll-behavior:none}

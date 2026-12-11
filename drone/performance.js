@@ -82,6 +82,10 @@ const quality = {level:0, scale:1, sse:0, checked:0, slow:0, fast:0, holdUntil:0
 // Phones and tablets: 1.25 device pixels per CSS pixel looked pixelated on 3x phone screens; 2 (11 Dec) was sharp but
 // slowed the iPad down. 1.6 is between, and touch screens give up at most 15% of it when frames get slow.
 const touchScreen = matchMedia('(pointer: coarse)').matches;
+// Cesium's default (useBrowserRecommendedResolution) ignores the screen's pixel density, so on a phone or iPad the
+// resolution below counted CSS points, not real pixels: 57% on a 2.8x phone was about a fifth of its pixels across,
+// the blocky picture the owner saw (11 Dec). Touch screens now use real pixels, as these numbers were meant.
+if (touchScreen) viewer.useBrowserRecommendedResolution = false;
 function baseResolution() { return Math.min(1, (touchScreen ? 1.6 : 1.25)/Math.max(.5, window.devicePixelRatio || 1)); }
 function setQuality(level, save) {
   quality.level = Math.max(0, Math.min(QUALITY_LEVELS.length-1, level));

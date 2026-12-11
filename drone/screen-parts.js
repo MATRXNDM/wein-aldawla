@@ -128,7 +128,7 @@ setTimeout(placeDock,1500);
   const s=tiles?.statistics,fails=window.mapFailures||[];
   return ['الجهاز: '+devName+' · شاشة '+screen.width+'×'+screen.height+' · كثافة '+devicePixelRatio,
    'كرت الشاشة: '+(dbg?gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL):gl?gl.getParameter(gl.RENDERER):'؟'),
-   'دقة الرسم: '+(viewer.resolutionScale*100).toFixed(0)+'% · مستوى الجودة '+(typeof quality==='object'?quality.level:'؟')+' · إطارات ~'+(med?Math.round(1000/med):'؟')+' بالثانية',
+   'دقة الرسم: '+(viewer.resolutionScale*(viewer.useBrowserRecommendedResolution?1:devicePixelRatio)).toFixed(2)+' بكسل لكل نقطة · مستوى الجودة '+(typeof quality==='object'?quality.level:'؟')+' · إطارات ~'+(med?Math.round(1000/med):'؟')+' بالثانية',
    tiles?'الخريطة: ظاهر '+s.selected+' · عم يتحمّل '+s.numberOfPendingRequests+' · عم يتجهّز '+s.numberOfTilesProcessing+' · ذاكرة '+Math.round(tiles.totalMemoryUsageInBytes/1048576)+' / '+Math.round(tiles.cacheBytes/1048576)+' ميغا · كلّو تحمّل: '+(tiles.tilesLoaded?'إيه':'لأ'):'الخريطة: لسا ما بلّشت',
    'منظر ليلي: '+(prefs.nightMode?'إيه':'لأ')+' · تلوين المحافظات: '+(prefs.tint?'إيه':'لأ'),
    'أجزاء ما تحمّلت: '+fails.length,...fails.slice(-5).map(f=>'  '+f.time+' — '+(f.msg||'بلا سبب')+(f.url?' ('+f.url+')':''))].join('\n');
@@ -164,4 +164,22 @@ if(DEVICE!=='desktop'){
   try{const p=req.call(el,{navigationUI:'hide'});p?.catch?.(()=>{});}catch(_){}
  };
  for(const id of ['c','touch'])document.getElementById(id)?.addEventListener('pointerup',goFull);
+}
+
+// --- Safari pushes the page up when the keyboard opens (search) and leaves it there, hiding the top buttons
+// (owner's iPad, 11 Dec). Keep the page pinned: back to the top whenever nothing is being typed.
+if(DEVICE!=='desktop'){
+ const typing=()=>/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName||'');
+ const pin=()=>{if(!typing()&&(scrollX||scrollY||document.documentElement.scrollTop||document.body.scrollTop)){scrollTo(0,0);document.documentElement.scrollTop=document.body.scrollTop=0;}};
+ for(const ev of ['focusout','orientationchange','resize','scroll'])addEventListener(ev,()=>setTimeout(pin,60),{passive:true});
+ window.visualViewport?.addEventListener('resize',()=>setTimeout(pin,60));
+ window.visualViewport?.addEventListener('scroll',()=>setTimeout(pin,60));
+ // full screen: Safari only honours it from a tap (touchend / click), not from pointerup
+ const goFull2=()=>{
+  if(matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches||navigator.standalone)return;
+  if(document.fullscreenElement||document.webkitFullscreenElement)return;
+  const el=document.documentElement,req=el.requestFullscreen||el.webkitRequestFullscreen;
+  if(req)try{const p=req.call(el);p?.catch?.(()=>{});}catch(_){}
+ };
+ for(const id of ['c','touch'])for(const ev of ['touchend','click'])document.getElementById(id)?.addEventListener(ev,goFull2,{passive:true});
 }
