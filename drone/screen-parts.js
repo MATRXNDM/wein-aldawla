@@ -226,3 +226,18 @@ if(DEVICE!=='desktop'&&!(matchMedia('(display-mode: fullscreen), (display-mode: 
   cover.remove();
  },{once:true});
 }
+
+// --- after a sudden close (core.js recoveredFromCrash): back to where the drone was, and say why
+{
+ const POS_KEY='drone-last-pos';
+ setInterval(()=>{if(document.hidden||typeof st!=='object')return;try{sessionStorage.setItem(POS_KEY,JSON.stringify({lon:st.lon,lat:st.lat,h:st.h,heading:st.heading,look:st.look}));}catch(_){}},2000);
+ if(typeof recoveredFromCrash!=='undefined'&&recoveredFromCrash){
+  const cover=document.getElementById('start-cover');
+  if(cover){const s=cover.querySelector('span');if(s)s.textContent='المتصفح سكّر اللعبة لأن الذاكرة امتلت؛ خفّفناها. اكبس لتكمّل من مكانك';}
+  let pos=null;try{pos=JSON.parse(sessionStorage.getItem(POS_KEY)||'null');}catch(_){}
+  if(pos&&Number.isFinite(pos.lon)&&Number.isFinite(pos.lat)&&Number.isFinite(pos.h)){
+   const back=()=>{if(typeof flyTo==='function')flyTo({lon:pos.lon,lat:pos.lat,h:Math.max(300,pos.h),heading:pos.heading,look:pos.look});};
+   const wait=setInterval(()=>{if(typeof tiles!=='undefined'&&tiles){clearInterval(wait);setTimeout(back,800);}},500);
+  }
+ }
+}

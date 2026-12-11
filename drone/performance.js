@@ -88,7 +88,7 @@ const touchScreen = matchMedia('(pointer: coarse)').matches;
 // Same on computers (11 Dec): Windows laptops at 125-150% scaling drew a half to two thirds of their real pixels.
 viewer.useBrowserRecommendedResolution = false;
 // 1.6 on touch screens (11 Dec) dropped frames once pixels became real; 1.4 keeps it sharp and lighter.
-function baseResolution() { return Math.min(1, (touchScreen ? 1.4 : 1.25)/Math.max(.5, window.devicePixelRatio || 1)); }
+function baseResolution() { return Math.min(1, (touchScreen ? (lowMemory ? 1.15 : 1.4) : 1.25)/Math.max(.5, window.devicePixelRatio || 1)); }
 function setQuality(level, save) {
   quality.level = Math.max(0, Math.min(QUALITY_LEVELS.length-1, level));
   const q = QUALITY_LEVELS[quality.level]; quality.scale = q.scale; quality.sse = q.sse;

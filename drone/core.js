@@ -70,6 +70,18 @@ Cesium.RequestScheduler.requestsByServer['tile.googleapis.com:443']=24;
     return retryOnError.call(this, error);
   };
 }
+// Sudden closes (owner, 11 Dec: the game restarted by itself after ~20 s). iPad / iPhone Safari closes a page that
+// uses too much memory and opens it again. A run that ended without 'pagehide' was such a close: from then on this
+// browser uses less memory (lowMemory), and screen-parts.js puts the drone back where it was.
+const recoveredFromCrash = (() => { try {
+  const wasRunning = sessionStorage.getItem('drone-alive') === '1', cleanExit = sessionStorage.getItem('drone-clean') === '1';
+  sessionStorage.setItem('drone-alive', '1'); sessionStorage.removeItem('drone-clean');
+  const crashed = wasRunning && !cleanExit;
+  if (crashed) localStorage.setItem('drone-lowmem', '1');
+  return crashed;
+} catch (_) { return false; } })();
+const lowMemory = (() => { try { return localStorage.getItem('drone-lowmem') === '1'; } catch (_) { return false; } })();
+if (typeof addEventListener === 'function') addEventListener('pagehide', () => { try { sessionStorage.setItem('drone-clean', '1'); } catch (_) {} });
 let tiles = null, OFFICIAL = [];
 let REG = [], CITY = [], PLACES = [], here = { reg: null, city: null };
 let hiReg = [], hiCity = [];

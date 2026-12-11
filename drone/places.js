@@ -26,8 +26,9 @@ async function loadMapData() {
   // Places already seen this session stay in memory and are not downloaded again. 1 GB on computers (the NVIDIA card
   // has 4 GB); phones and tablets get less (1.25 GB is more than iPad Safari can hold safely).
   const smallDevice = matchMedia('(pointer: coarse)').matches, phoneSize = smallDevice && Math.min(screen.width, screen.height) < 600;
-  tiles.cacheBytes = (phoneSize ? 256 : smallDevice ? 400 : 1024) * 1024 * 1024;
-  tiles.maximumCacheOverflowBytes = (smallDevice ? 64 : 256) * 1024 * 1024;
+  // 11 Dec: 400 MB on the iPad still closed the page after ~20 s of flying; after a sudden close (lowMemory) even less.
+  tiles.cacheBytes = (phoneSize ? (lowMemory ? 128 : 192) : smallDevice ? (lowMemory ? 160 : 256) : 1024) * 1024 * 1024;
+  tiles.maximumCacheOverflowBytes = (smallDevice ? 32 : 256) * 1024 * 1024;
   scene.primitives.add(tiles);
   // Each failure is kept (without keys) for the «فحص الخريطة» section in the settings (screen-parts.js).
   window.mapFailures = [];
