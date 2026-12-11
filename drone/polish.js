@@ -32,7 +32,7 @@ function initViewport() {
     pending = false;
     if (document.hidden) return;
     const ratio = Math.max(.5,window.devicePixelRatio || 1);
-    viewer.resolutionScale = typeof baseResolution === 'function' ? baseResolution()*Math.max(touchScreen ? .85 : .87, quality.scale) : Math.min(1,1.25/ratio);
+    viewer.resolutionScale = typeof baseResolution === 'function' ? baseResolution()*quality.scale : Math.min(1,1.25/ratio);
     viewer.resize();
     const canvas = $('minimap'), rect = canvas.getBoundingClientRect();
     const width = Math.max(1,Math.round(rect.width*ratio)), height = Math.max(1,Math.round(rect.height*ratio));

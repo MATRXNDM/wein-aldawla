@@ -80,20 +80,21 @@ document.body.append(debugBox);
 const QUALITY_LEVELS = [{scale:1,sse:0,aa:true},{scale:1,sse:8,aa:true},{scale:1,sse:16,aa:true},{scale:.87,sse:20,aa:false},{scale:.75,sse:24,aa:false}];
 const quality = {level:0, scale:1, sse:0, checked:0, slow:0, fast:0, holdUntil:0, raisedAt:-Infinity};
 // Phones and tablets: 1.25 device pixels per CSS pixel looked pixelated on 3x phone screens; 2 (11 Dec) was sharp but
-// slowed the iPad down. 1.6 is between, and touch screens give up at most 15% of it when frames get slow.
+// slowed the iPad down.
 const touchScreen = matchMedia('(pointer: coarse)').matches;
 // Cesium's default (useBrowserRecommendedResolution) ignores the screen's pixel density, so on a phone or iPad the
 // resolution below counted CSS points, not real pixels: 57% on a 2.8x phone was about a fifth of its pixels across,
 // the blocky picture the owner saw (11 Dec). Touch screens now use real pixels, as these numbers were meant.
 // Same on computers (11 Dec): Windows laptops at 125-150% scaling drew a half to two thirds of their real pixels.
 viewer.useBrowserRecommendedResolution = false;
-function baseResolution() { return Math.min(1, (touchScreen ? 1.6 : 1.25)/Math.max(.5, window.devicePixelRatio || 1)); }
+// 1.6 on touch screens (11 Dec) dropped frames once pixels became real; 1.4 keeps it sharp and lighter.
+function baseResolution() { return Math.min(1, (touchScreen ? 1.4 : 1.25)/Math.max(.5, window.devicePixelRatio || 1)); }
 function setQuality(level, save) {
   quality.level = Math.max(0, Math.min(QUALITY_LEVELS.length-1, level));
   const q = QUALITY_LEVELS[quality.level]; quality.scale = q.scale; quality.sse = q.sse;
   scene.msaaSamples = 1; if (scene.postProcessStages?.fxaa) scene.postProcessStages.fxaa.enabled = !!q.aa;
-  // the picture never drops below 85-87% of its pixels: slow frames give up far detail first (blur came from here)
-  viewer.resolutionScale = baseResolution()*Math.max(touchScreen ? .85 : .87, q.scale);
+  // slow frames give up far detail first, then pixels down to 75% (the lowest level is no longer kept for later visits)
+  viewer.resolutionScale = baseResolution()*q.scale;
   if (save) try { localStorage.setItem('drone-quality2', String(quality.level)); } catch (e) {}
 }
 // A slow moment used to save the lowest level for good, so every later visit started blurry. Start at most one
