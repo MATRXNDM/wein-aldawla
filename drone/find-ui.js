@@ -68,8 +68,27 @@ function renderCountries(){
   hits.forEach(r=>box.append(countryButton(r)));
   if(!box.children.length){const p=document.createElement('p');p.textContent='ما لقينا دولة أو قارة بهالاسم.';box.append(p);}
 }
-function pickCountry(iso){
-  if(!countrySelected(iso))setCountrySelected(iso,true);
+// Two questions before a new country loads (owner, 11 Dec): its governorates' borders, then its cities. The answers
+// are kept per country (regions-runtime.js setCountryLayers); "no" to cities means their files are never fetched.
+function askYesNo(text){
+  return new Promise(resolve=>{
+    const back=document.createElement('div');back.className='ask-back';
+    const box=document.createElement('div');box.className='ask-box box';box.setAttribute('role','dialog');box.setAttribute('aria-modal','true');
+    const p=document.createElement('p');p.textContent=text;
+    const yes=document.createElement('button'),no=document.createElement('button');yes.textContent='إيه';no.textContent='لا';yes.className='ask-yes';
+    const done=v=>{back.remove();resolve(v);};yes.onclick=()=>done(true);no.onclick=()=>done(false);
+    const row=document.createElement('div');row.className='ask-row';row.append(yes,no);
+    box.append(p,row);back.append(box);document.body.append(back);yes.focus();
+  });
+}
+async function askCountryLayers(iso){
+  const gov=await askYesNo('بدّك تبيّن حدود محافظات '+nameOf(iso)+'؟');
+  const city=await askYesNo('بدّك تبيّن مدن '+nameOf(iso)+'؟');
+  setCountryLayers(iso,gov,city);
+  if(city&&countrySelected(iso)&&typeof loadSelectedCities==='function')loadSelectedCities(iso).catch(()=>{});
+}
+async function pickCountry(iso){
+  if(!countrySelected(iso)){await askCountryLayers(iso);setCountrySelected(iso,true);}
   current=iso;openGov.clear();
   $f('find-country').value=nameOf(iso);$f('find-place').value='';
   renderCountries();showInside();

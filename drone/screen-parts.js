@@ -40,9 +40,9 @@ const SCREEN_PARTS=[
  ['visits','#visits','زياراتك','boxes'],
  ['credits','#credits','المصادر','boxes'],
 ];
-const touchStart={'t-search':1,'t-tour':1,mapkey:1};
+const touchStart={'t-search':1,'t-tour':1,'t-pins':1,mapkey:1};
 const SCREEN_DEFAULTS={phone:touchStart,tablet:touchStart,desktop:Object.fromEntries(SCREEN_PARTS.map(([k])=>[k,1]))};
-const SCREEN_KEY='drone-screen2-'+DEVICE;   // "2": the 11 Dec starting set replaces earlier saved choices
+const SCREEN_KEY='drone-screen3-'+DEVICE;   // "3": the newest starting set (11 Dec, with أماكني) replaces earlier saved choices
 const screenParts=(()=>{
  const saved=(()=>{try{return JSON.parse(localStorage.getItem(SCREEN_KEY))||{};}catch(_){return {};}})();
  const out={};for(const [k] of SCREEN_PARTS)out[k]=k in saved?!!saved[k]:!!SCREEN_DEFAULTS[DEVICE][k];return out;

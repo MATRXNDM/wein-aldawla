@@ -43,7 +43,19 @@ function setRegionsHidden(keys,hide){
  invalidateBorders();labelScan=-Infinity;
  for(const L of activeLabels)if(!labelEnabled(L))hideLabel(L);
 }
-function borderAllowed(s){return !prefs.hideAll&&countrySelected(s.iso)&&prefs[s.kind==='country'?'countryLayer':s.kind==='gov'?'governorateLayer':'citiesLayer']&&(s.kind!=='city'||s.region===here.reg?.properties.key)
+// Per-country choice (owner, 11 Dec): picking a country asks whether to show its governorates and its cities.
+// Missing answer = shown (as before). A country without cities is not even sent its city files.
+let countryLayers={};
+try{const s=JSON.parse(localStorage.getItem('drone-country-layers')||'{}');if(s&&typeof s==='object')countryLayers=s;}catch(_){}
+function govOn(iso){return countryLayers[iso]?.gov!==false;}
+function cityOn(iso){return countryLayers[iso]?.city!==false;}
+function setCountryLayers(iso,gov,city){
+ countryLayers[iso]={gov:!!gov,city:!!city};
+ try{localStorage.setItem('drone-country-layers',JSON.stringify(countryLayers));}catch(_){}
+ invalidateBorders();labelScan=-Infinity;
+ if(typeof activeLabels!=='undefined')for(const L of activeLabels)if(!labelEnabled(L))hideLabel(L);
+}
+function borderAllowed(s){return !prefs.hideAll&&countrySelected(s.iso)&&prefs[s.kind==='country'?'countryLayer':s.kind==='gov'?'governorateLayer':'citiesLayer']&&(s.kind!=='gov'||govOn(s.iso))&&(s.kind!=='city'||cityOn(s.iso))&&(s.kind!=='city'||s.region===here.reg?.properties.key)
  &&!(s.kind==='gov'&&regionHidden(s.key))&&!(s.kind==='city'&&regionHidden(s.key,s.region));}
 function invalidateBorders(){
  borderEpoch++;borderQueryTime=-Infinity;

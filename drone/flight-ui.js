@@ -78,9 +78,11 @@ function labelEnabled(L) {
   if(k==='govname'&&regionHidden(L.region?.properties.key))return false;
   if((k==='city'||k==='town')&&regionHidden(L.p.key||(L.p.wikidata?'point:'+L.p.wikidata:L.p.region+'~'+L.p.en),L.p.region||L.p.gov))return false;
   // Only the lowest switched-on level is written on the map; the levels above it are in the side key (#map-key).
-  if(k==='country')return prefs.countryLayer&&!prefs.governorateLayer&&!prefs.citiesLayer;
-  if(k==='govname')return prefs.governorateLayer&&!prefs.citiesLayer;
-  if(k==='city'||k==='town')return prefs.citiesLayer;   // the cities switch shows their names too
+  // per-country governorates / cities choice (regions-runtime.js countryLayers)
+  const li=L.iso||placeCountry(L.p),g=prefs.governorateLayer&&govOn(li),c=prefs.citiesLayer&&cityOn(li);
+  if(k==='country')return prefs.countryLayer&&!g&&!c;
+  if(k==='govname')return g&&!c;
+  if(k==='city'||k==='town')return c;   // the cities switch shows their names too
   if(k==='airport'||k==='port'||k==='train')return prefs.transportNames;
   return prefs.officialNames;
 }
@@ -154,6 +156,7 @@ function worldMiniPaths(){
 }
 const WORLD_MINI_SPAN=30;   // degrees of latitude across the small map
 function drawWorldMini(ctx){
+  if(ctx.canvas&&ctx.canvas.offsetParent===null)return;   // small map switched off: don't draw the world every 200 ms
   const w=worldMiniPaths();if(!w)return;
   const scale=360/WORLD_MINI_SPAN,cos=Math.max(.2,Math.cos(st.lat*Math.PI/180));
   const m=new DOMMatrix([cos*scale,0,0,-scale,180-st.lon*cos*scale,180+st.lat*scale]);
@@ -222,7 +225,9 @@ if (coarse) {
   // Speed gear (owner, 11 Dec): two quick taps on the middle of the stick switch 1 → 2 → 3 → 1; the badge beside the
   // stick (#gear-badge) shows it. Gear 2 doubles the stick's speed, gear 3 is the ×6 speed (flight.js, moveBoost).
   let tapStart=0,tapMoved=false,lastGearTap=0;
-  const showGear=()=>{const el=$('gear-badge');if(el)el.textContent='سرعة '+touchGear;};showGear();
+  const showGear=()=>{const el=$('gear-badge');if(el)el.textContent='سرعة '+touchGear+' ⇡';};showGear();
+  const nextGear=()=>{touchGear=touchGear%3+1;showGear();try{localStorage.setItem('drone-gear',String(touchGear));}catch(_){}if(typeof toast==='function')toast('سرعة '+touchGear);};
+  $('gear-badge')?.addEventListener('click',nextGear);   // the badge itself is a button too (owner, 11 Dec)
   bindDrag($('joystick'),(e,first) => {
     const b=$('joystick').getBoundingClientRect();let x=(e.clientX-b.left-b.width/2)/40,y=(e.clientY-b.top-b.height/2)/40;
     if(first){tapStart=Math.hypot(x,y)*40<b.width*.3?performance.now():0;tapMoved=false;}else if(Math.hypot(x,y)>.5)tapMoved=true;
@@ -231,7 +236,7 @@ if (coarse) {
     touch.s=touch.f=0;$('stick').style.transform='';
     const now=performance.now(),tap=tapStart&&!tapMoved&&now-tapStart<300;tapStart=0;
     if(!tap)return;
-    if(now-lastGearTap<450){touchGear=touchGear%3+1;lastGearTap=0;showGear();try{localStorage.setItem('drone-gear',String(touchGear));}catch(_){}if(typeof toast==='function')toast('سرعة '+touchGear);}
+    if(now-lastGearTap<450){lastGearTap=0;nextGear();}
     else lastGearTap=now;
   },'TouchMove');
   // Look around: drag anywhere on the 3D view (owner's request: no separate «اسحب لتلفّ» box). One finger only; the

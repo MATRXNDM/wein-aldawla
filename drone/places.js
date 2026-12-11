@@ -18,13 +18,16 @@ async function loadMapData() {
   tiles.foveatedScreenSpaceError = true;
   tiles.foveatedConeSize = 0.3;
   tiles.foveatedTimeDelay = 0.6;   // edge tiles wait until the camera settles (default 0.2 s)   // the priority cone covers the ground under the drone, not just the screen centre
-  tiles.cullRequestsWhileMoving = false;
+  // Phones and tablets have less bandwidth: skip tiles the camera is racing past (desktop keeps them).
+  tiles.cullRequestsWhileMoving = matchMedia('(pointer: coarse)').matches;
   tiles.cullRequestsWhileMovingMultiplier = 120;
-  tiles.preloadFlightDestinations = false;
+  tiles.preloadFlightDestinations = true;   // a jump (search, tour) starts loading the place it lands on
   tiles.preloadWhenHidden = false;
-  // 1 GB kept in memory (the NVIDIA card has 4 GB): places already seen this session are not downloaded again.
-  tiles.cacheBytes = 1024 * 1024 * 1024;
-  tiles.maximumCacheOverflowBytes = 256 * 1024 * 1024;
+  // Places already seen this session stay in memory and are not downloaded again. 1 GB on computers (the NVIDIA card
+  // has 4 GB); phones and tablets get less (1.25 GB is more than iPad Safari can hold safely).
+  const smallDevice = matchMedia('(pointer: coarse)').matches, phoneSize = smallDevice && Math.min(screen.width, screen.height) < 600;
+  tiles.cacheBytes = (phoneSize ? 256 : smallDevice ? 400 : 1024) * 1024 * 1024;
+  tiles.maximumCacheOverflowBytes = (smallDevice ? 64 : 256) * 1024 * 1024;
   scene.primitives.add(tiles);
   tiles.tileFailed.addEventListener(() => showLoadFailure('في أجزاء من الخريطة ما تحمّلت؛ تأكّد من الاتصال وصلاحية المفتاح. رح نكمّل بالأجزاء المتاحة.'));
   // Reveal only after selected tile content has reached a completed render.
@@ -64,7 +67,7 @@ async function loadSelectedPlaces(iso,signal){
  await refreshSelectedSearch();
 }
 async function loadSelectedCities(iso,signal){
- if(!countrySelected(iso)||!prefs.citiesLayer||selectedCityReady.has(iso))return;
+ if(!countrySelected(iso)||!prefs.citiesLayer||!cityOn(iso)||selectedCityReady.has(iso))return;
  if(selectedCityLoads.has(iso))return selectedCityLoads.get(iso).promise;
  const controller=new AbortController(),abort=()=>controller.abort();signal?.addEventListener('abort',abort,{once:true});
  const promise=cityDataTail.catch(()=>{}).then(async()=>{

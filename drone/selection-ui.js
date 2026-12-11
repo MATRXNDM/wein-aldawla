@@ -300,7 +300,8 @@ function tourTargets(){   // every country (its most famous places), plus cities
  for(const row of countryCatalogue)if(row.center)out.push({iso:row.iso,kind:'دولة',name:COUNTRY[row.iso]||row.name,en:row.iso,c:row.center,match:()=>true});
  for(const [iso,feats] of countryRegions)if(countrySelected(iso))for(const f of feats)out.push({iso,kind:'محافظة',name:f.properties.ar+(f.properties.arMissing?' *':''),en:f.properties.en,c:f.center,match:p=>p.gov===f.properties.key});
  for(const f of CITY){const p=f.properties,iso=placeCountry(p);if(!countrySelected(iso)||!p.c)continue;const key=p.key||p.region+'~'+p.en;
-  out.push({iso,kind:'مدينة',name:p.ar||p.en,en:p.en,c:p.c,match:q=>q.city===key});}
+  // tour places carry a city key only for the older city sets; otherwise a place counts if it lies inside the city
+  out.push({iso,kind:'مدينة',name:p.ar||p.en,en:p.en,c:p.c,match:q=>q.city===key||(!q.city&&Array.isArray(q.c)&&holds(f,q.c))});}
  for(const [iso,data] of selectedPlaceData)if(countrySelected(iso))for(const p of data.places)if(p.kind==='city'&&p.wikidata)
   out.push({iso,kind:'مدينة',name:p.ar||p.en,en:p.en,c:p.c,match:q=>q.city==='point:'+p.wikidata});
  return out;
