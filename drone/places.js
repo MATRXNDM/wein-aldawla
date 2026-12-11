@@ -29,7 +29,13 @@ async function loadMapData() {
   tiles.cacheBytes = (phoneSize ? 256 : smallDevice ? 400 : 1024) * 1024 * 1024;
   tiles.maximumCacheOverflowBytes = (smallDevice ? 64 : 256) * 1024 * 1024;
   scene.primitives.add(tiles);
-  tiles.tileFailed.addEventListener(() => showLoadFailure('في أجزاء من الخريطة ما تحمّلت؛ تأكّد من الاتصال وصلاحية المفتاح. رح نكمّل بالأجزاء المتاحة.'));
+  // Each failure is kept (without keys) for the «فحص الخريطة» section in the settings (screen-parts.js).
+  window.mapFailures = [];
+  tiles.tileFailed.addEventListener(e => {
+    mapFailures.push({time:new Date().toLocaleTimeString('ar'),msg:String(e?.message||e||'').slice(0,160),url:String(e?.url||'').replace(/[?#].*/,'').slice(-60)});
+    if (mapFailures.length > 20) mapFailures.shift();
+    showLoadFailure('في أجزاء من الخريطة ما تحمّلت؛ تأكّد من الاتصال وصلاحية المفتاح. رح نكمّل بالأجزاء المتاحة. (السبب بالإعدادات ← فحص الخريطة)');
+  });
   // Reveal only after selected tile content has reached a completed render.
   let tileSeen = false;
   const stopTileWatch = tiles.tileVisible.addEventListener(tile => { if (tile.content) tileSeen = true; });

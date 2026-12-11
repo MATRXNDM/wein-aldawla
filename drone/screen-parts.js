@@ -118,6 +118,24 @@ setTimeout(placeDock,1500);
  const groups=[screenBox,mapBox,miniBox,ctlBox,camBox,soundBox];
  for(const el of [...panel.children])if(el!==head&&el.tagName!=='H2'&&!groups.includes(el)&&getComputedStyle(el).display!=='none'&&el.textContent.trim())otherBox.append(el);
  if(otherBox.children.length>1)groups.push(otherBox);
+ // 8. map check (owner, 11 Dec: parts of the map did not load on the iPad): what this device reports, to send as a photo
+ const diagBox=section('فحص الخريطة','إذا الخريطة ما عم تتحمّل أو ألوانها غريبة، افتح هون وصوّر الشاشة وابعتها.');
+ const pre=document.createElement('pre');pre.className='diag';
+ const copy=document.createElement('button');copy.textContent='انسخ التقرير';
+ const report=()=>{
+  const gl=scene?.context?._gl,dbg=gl?.getExtension('WEBGL_debug_renderer_info');
+  const ms=(typeof frameSamples!=='undefined'?frameSamples:[]).map(f=>f.ms).sort((a,b)=>a-b),med=ms.length?ms[ms.length>>1]:0;
+  const s=tiles?.statistics,fails=window.mapFailures||[];
+  return ['الجهاز: '+devName+' · شاشة '+screen.width+'×'+screen.height+' · كثافة '+devicePixelRatio,
+   'كرت الشاشة: '+(dbg?gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL):gl?gl.getParameter(gl.RENDERER):'؟'),
+   'دقة الرسم: '+(viewer.resolutionScale*100).toFixed(0)+'% · مستوى الجودة '+(typeof quality==='object'?quality.level:'؟')+' · إطارات ~'+(med?Math.round(1000/med):'؟')+' بالثانية',
+   tiles?'الخريطة: ظاهر '+s.selected+' · عم يتحمّل '+s.numberOfPendingRequests+' · عم يتجهّز '+s.numberOfTilesProcessing+' · ذاكرة '+Math.round(tiles.totalMemoryUsageInBytes/1048576)+' / '+Math.round(tiles.cacheBytes/1048576)+' ميغا · كلّو تحمّل: '+(tiles.tilesLoaded?'إيه':'لأ'):'الخريطة: لسا ما بلّشت',
+   'منظر ليلي: '+(prefs.nightMode?'إيه':'لأ')+' · تلوين المحافظات: '+(prefs.tint?'إيه':'لأ'),
+   'أجزاء ما تحمّلت: '+fails.length,...fails.slice(-5).map(f=>'  '+f.time+' — '+(f.msg||'بلا سبب')+(f.url?' ('+f.url+')':''))].join('\n');
+ };
+ diagBox.addEventListener('toggle',()=>{if(diagBox.open)pre.textContent=report();});
+ copy.onclick=()=>{pre.textContent=report();navigator.clipboard?.writeText(pre.textContent).then(()=>{copy.textContent='انسخ ✓';setTimeout(()=>copy.textContent='انسخ التقرير',1500);}).catch(()=>{});};
+ diagBox.append(pre,copy);groups.push(diagBox);
  head.after(...groups);
  screenBox.open=true;
 }
