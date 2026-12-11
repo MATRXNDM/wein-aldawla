@@ -152,3 +152,6 @@ html:has(body.dev-phone),html:has(body.dev-tablet){overscroll-behavior:none}
 /* phones / tablets: pressing the view must not select the page (Safari painted it blue with a selection pin) */
 body.dev-phone,body.dev-tablet,body.dev-phone *,body.dev-tablet *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 body.dev-phone input,body.dev-tablet input,body.dev-phone textarea,body.dev-tablet textarea,body.dev-phone pre.diag,body.dev-tablet pre.diag{-webkit-user-select:text;user-select:text}
+/* start screen on phones / tablets (screen-parts.js): its tap is what may go full screen */
+#start-cover{position:fixed;inset:0;z-index:100;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;border:0;border-radius:0;background:radial-gradient(circle at 50% 40%,#1d4a6e,#050b12 70%);color:#fff;font-family:inherit;cursor:pointer}
+#start-cover b{font-size:34px}#start-cover span{font-size:18px;opacity:.85;padding:10px 22px;border:1px solid #4cc3ff;border-radius:24px;background:#4cc3ff22}

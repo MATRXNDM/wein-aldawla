@@ -211,3 +211,18 @@ if(DEVICE!=='desktop'){
  };
  for(const id of ['c','touch'])for(const ev of ['touchend','click'])document.getElementById(id)?.addEventListener(ev,goFull2,{passive:true});
 }
+
+// --- start screen (owner, 11 Dec: "open straight into full screen like other game sites"). Browsers allow full
+// screen only from a tap, so phones and tablets open on a «اكبس لتبدأ» cover; that first tap asks for full screen
+// and starts the game. Opened from the home-screen icon (already full screen) there is no cover.
+if(DEVICE!=='desktop'&&!(matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches||navigator.standalone)){
+ const cover=document.createElement('button');cover.id='start-cover';cover.type='button';
+ const big=document.createElement('b');big.textContent='درون فوق الدول';
+ const small=document.createElement('span');small.textContent='اكبس بأي مكان لتبدأ';
+ cover.append(big,small);document.body.append(cover);
+ cover.addEventListener('click',()=>{
+  const el=document.documentElement,req=el.requestFullscreen||el.webkitRequestFullscreen;
+  if(req)try{const p=req.call(el,{navigationUI:'hide'});p?.catch?.(()=>{});}catch(_){}
+  cover.remove();
+ },{once:true});
+}
