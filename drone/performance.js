@@ -85,16 +85,20 @@ const touchScreen = matchMedia('(pointer: coarse)').matches;
 // Cesium's default (useBrowserRecommendedResolution) ignores the screen's pixel density, so on a phone or iPad the
 // resolution below counted CSS points, not real pixels: 57% on a 2.8x phone was about a fifth of its pixels across,
 // the blocky picture the owner saw (11 Dec). Touch screens now use real pixels, as these numbers were meant.
-if (touchScreen) viewer.useBrowserRecommendedResolution = false;
+// Same on computers (11 Dec): Windows laptops at 125-150% scaling drew a half to two thirds of their real pixels.
+viewer.useBrowserRecommendedResolution = false;
 function baseResolution() { return Math.min(1, (touchScreen ? 1.6 : 1.25)/Math.max(.5, window.devicePixelRatio || 1)); }
 function setQuality(level, save) {
   quality.level = Math.max(0, Math.min(QUALITY_LEVELS.length-1, level));
   const q = QUALITY_LEVELS[quality.level]; quality.scale = q.scale; quality.sse = q.sse;
   scene.msaaSamples = 1; if (scene.postProcessStages?.fxaa) scene.postProcessStages.fxaa.enabled = !!q.aa;
-  viewer.resolutionScale = baseResolution()*(touchScreen ? Math.max(.85, q.scale) : q.scale);
+  // the picture never drops below 85-87% of its pixels: slow frames give up far detail first (blur came from here)
+  viewer.resolutionScale = baseResolution()*Math.max(touchScreen ? .85 : .87, q.scale);
   if (save) try { localStorage.setItem('drone-quality2', String(quality.level)); } catch (e) {}
 }
-try { const saved = parseInt(localStorage.getItem('drone-quality2'), 10); setQuality(Number.isFinite(saved) ? saved : 0); } catch (e) { setQuality(0); }
+// A slow moment used to save the lowest level for good, so every later visit started blurry. Start at most one
+// step down; the game steps down again by itself only if this visit is really slow.
+try { const saved = parseInt(localStorage.getItem('drone-quality2'), 10); setQuality(Number.isFinite(saved) ? Math.min(saved, 1) : 0); } catch (e) { setQuality(0); }
 function adaptQuality(now) {
   if (now-quality.checked < 1000) return; quality.checked = now;
   if (frameSamples.length < 8 || frameSamples[0].time > now-1500) return;   // need a full window of frames
