@@ -39,6 +39,9 @@ function toggleInfo() { if ($('reg-card').hidden) showRegionCard(); else { clear
 const panelIds = ['teleport-panel','settings-panel','help-panel','search-panel','facility-panel'];
 function panelOpen() { for(const id of panelIds)if(!$(id).hidden)return true;return false; }
 const touchResets = [];
+// stick speed gear 1-3 (two quick taps on the stick's middle; used by flight.js moveBoost)
+let touchGear=(()=>{try{const g=parseInt(localStorage.getItem('drone-gear'),10);return g>=1&&g<=3?g:1;}catch(_){return 1;}})();
+const GEAR_SPEED=[0,1,2,6];
 function resetInput() { touchResets.forEach(reset => reset()); keys.clear(); boost.clear(); lastTap.clear(); syncBoostBadge(); touch.f = touch.s = touch.u = 0; vel.f = vel.s = vel.u = 0; $('stick').style.transform = ''; }
 let panelReturnFocus = null;
 function closePanels(restore = true) {
@@ -207,8 +210,6 @@ function updateNavigation(now) {
   shadow.style.display='block'; shadow.style.opacity=String(.8*(1-(st.h-g)/600));
   shadow.style.transform=`translate(${screen.x}px,${screen.y}px) translate(-50%,-50%)`;
 }
-let touchGear=(()=>{try{const g=parseInt(localStorage.getItem('drone-gear'),10);return g>=1&&g<=3?g:1;}catch(_){return 1;}})();
-const GEAR_SPEED=[0,1,2,6];
 if (coarse) {
   function bindDrag(el,move,end,control) {
     let id = null;
@@ -218,23 +219,21 @@ if (coarse) {
     touchResets.push(() => { const old=id; id=null; if(old !== null && el.hasPointerCapture(old))el.releasePointerCapture(old); end(); });
     for(const event of ['pointerup','pointercancel','lostpointercapture']) el.addEventListener(event,finish);
   }
-  bindDrag($('joystick'),e => {
-    const b=$('joystick').getBoundingClientRect();let x=(e.clientX-b.left-b.width/2)/40,y=(e.clientY-b.top-b.height/2)/40;
-    const length=Math.max(1,Math.hypot(x,y));x/=length;y/=length;touch.s=x;touch.f=-y;$('stick').style.transform=`translate(${x*36}px,${y*36}px)`;
-  },()=>{touch.s=touch.f=0;$('stick').style.transform='';},'TouchMove');
-  // Speed gear (owner, 11 Dec): two quick taps on the middle of the stick switch 1 → 2 → 3 → 1; the small badge
-  // beside the stick shows it. Gear 2 doubles the stick's speed, gear 3 is the ×6 speed (flight.js, moveBoost).
-  const gearBadge=document.createElement('div');gearBadge.id='gear-badge';$('touch').append(gearBadge);
-  const showGear=()=>{gearBadge.textContent='سرعة '+touchGear;};showGear();
+  // Speed gear (owner, 11 Dec): two quick taps on the middle of the stick switch 1 → 2 → 3 → 1; the badge beside the
+  // stick (#gear-badge) shows it. Gear 2 doubles the stick's speed, gear 3 is the ×6 speed (flight.js, moveBoost).
   let tapStart=0,tapMoved=false,lastGearTap=0;
-  $('joystick').addEventListener('pointerdown',e=>{const b=$('joystick').getBoundingClientRect();tapStart=Math.hypot(e.clientX-b.left-b.width/2,e.clientY-b.top-b.height/2)<b.width*.3?performance.now():0;tapMoved=false;});
-  $('joystick').addEventListener('pointermove',()=>{if(tapStart&&(Math.abs(touch.f)>.5||Math.abs(touch.s)>.5))tapMoved=true;});
-  $('joystick').addEventListener('pointerup',()=>{
-    if(!tapStart||tapMoved||performance.now()-tapStart>300)return;
-    const now=performance.now();
+  const showGear=()=>{const el=$('gear-badge');if(el)el.textContent='سرعة '+touchGear;};showGear();
+  bindDrag($('joystick'),(e,first) => {
+    const b=$('joystick').getBoundingClientRect();let x=(e.clientX-b.left-b.width/2)/40,y=(e.clientY-b.top-b.height/2)/40;
+    if(first){tapStart=Math.hypot(x,y)*40<b.width*.3?performance.now():0;tapMoved=false;}else if(Math.hypot(x,y)>.5)tapMoved=true;
+    const length=Math.max(1,Math.hypot(x,y));x/=length;y/=length;touch.s=x;touch.f=-y;$('stick').style.transform=`translate(${x*36}px,${y*36}px)`;
+  },()=>{
+    touch.s=touch.f=0;$('stick').style.transform='';
+    const now=performance.now(),tap=tapStart&&!tapMoved&&now-tapStart<300;tapStart=0;
+    if(!tap)return;
     if(now-lastGearTap<450){touchGear=touchGear%3+1;lastGearTap=0;showGear();try{localStorage.setItem('drone-gear',String(touchGear));}catch(_){}if(typeof toast==='function')toast('سرعة '+touchGear);}
     else lastGearTap=now;
-  });
+  },'TouchMove');
   // Look around: drag anywhere on the 3D view (owner's request: no separate «اسحب لتلفّ» box). One finger only; the
   // joystick and the arrows capture their own touches, so they never turn the camera.
   let lookId=null,lx=0,ly=0;
