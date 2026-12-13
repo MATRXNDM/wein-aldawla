@@ -144,6 +144,15 @@ body.dev-tablet #gear-badge{left:30px;bottom:calc(222px + env(safe-area-inset-bo
 .ask-row .ask-yes{background:#2c8a4b;color:#fff;border-color:#4cd27a}
 .set-group pre.diag{margin:8px 12px;padding:8px;white-space:pre-wrap;direction:rtl;font:12px/1.6 system-ui;background:#0006;border-radius:6px;user-select:text}
 .set-group>button{margin:4px 12px 10px}
+/* Fit between visits and the minimap, or under the touch controls. */
+#performance-meter{z-index:7;bottom:247px;left:14px;padding:4px 8px;box-sizing:border-box;pointer-events:none;background:#081625ed;white-space:nowrap;font:12px/18px system-ui;font-variant-numeric:tabular-nums}
+#performance-meter:not([hidden]){display:flex;align-items:center}
+#performance-meter:not([hidden])+#debug-hint{display:none}
+#performance-meter span+span{margin-right:7px;padding-right:7px;border-right:1px solid #ffffff40}
+#meter-fps{color:#8ff2be}#meter-ms{color:#ffda89}#meter-memory{color:#9fd8ff}
+@media(max-width:650px),(pointer:coarse){
+ #performance-meter{bottom:calc(26px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);font-size:clamp(10px,3.2vw,12px)}
+}
 /* iPad turned sideways: the stick sits higher (owner, 11 Dec) */
 @media (orientation:landscape){body.dev-tablet #joystick{bottom:calc(150px + env(safe-area-inset-bottom))}body.dev-tablet #gear-badge{bottom:calc(308px + env(safe-area-inset-bottom))}}
 /* phones / tablets: the page itself never scrolls (Safari moved it up after the keyboard) */

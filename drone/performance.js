@@ -72,6 +72,24 @@ const debugBox = document.createElement('div');
 debugBox.className = 'box'; debugBox.hidden = true;
 debugBox.style.cssText = 'position:absolute;left:240px;top:14px;padding:10px;z-index:20;pointer-events:none;white-space:pre-line;font-size:12px';
 document.body.append(debugBox);
+const perfMeter = $('performance-meter');
+const meterFps = $('meter-fps'), meterMs = $('meter-ms'), meterMemory = $('meter-memory');
+// One sample window for the small meter, F3 and the copyable report. FPS is
+// completed intervals / elapsed time, so even a single long pause is counted.
+function performanceSnapshot() {
+  let total = 0, worst = 0;
+  for (const f of frameSamples) { total += f.ms; worst = Math.max(worst, f.ms); }
+  const avg = frameSamples.length ? total / frameSamples.length : 0;
+  const mb = bytes => Number.isFinite(bytes) ? Math.round(bytes / 1048576) : '…';
+  return {fps:avg ? (1000/avg).toFixed(1) : '…', ms:avg ? avg.toFixed(1) : '…',
+    worst:worst ? worst.toFixed(1) : '…', used:mb(tiles?.totalMemoryUsageInBytes), budget:mb(tiles?.cacheBytes)};
+}
+function paintMeter(s) {
+  const memory = s.budget === '…' ? String(s.used) : s.used + ' / ' + s.budget;
+  if (meterFps.textContent !== s.fps) meterFps.textContent = s.fps;
+  if (meterMs.textContent !== s.ms) meterMs.textContent = s.ms;
+  if (meterMemory.textContent !== memory) meterMemory.textContent = memory;
+}
 // Adaptive quality: the page is GPU-bound on integrated graphics (4x MSAA at full HD halves the frame rate).
 // Trade anti-aliasing first, then pixels and far detail, to hold a smooth rate; step back up when there is headroom.
 // Level 0 is full sharpness (no MSAA: it doubles the GPU cost; no FXAA: it blurs). Far detail goes before pixels.
@@ -126,15 +144,15 @@ function measureFrame(now) {
   framePrevious = now;
   while (frameSamples.length && frameSamples[0].time < now-2000) frameSamples.shift();
   adaptQuality(now);
-  if (debugBox.hidden || now-debugUpdated < 250) return;
+  if ((debugBox.hidden && perfMeter.hidden) || now-debugUpdated < 250) return;
   debugUpdated = now;
-  let total = 0, worst = 0;
-  for (const f of frameSamples) { total += f.ms; worst = Math.max(worst,f.ms); }
-  const avg = frameSamples.length ? total/frameSamples.length : 0;
+  const s = performanceSnapshot();
+  if (!perfMeter.hidden) paintMeter(s);
+  if (debugBox.hidden) return;
   const stats = tiles && tiles.statistics;
   const pending = stats && stats.numberOfPendingRequests;
   const processing = stats && stats.numberOfTilesProcessing;
-  debugBox.textContent = `أداء آخر ثانيتين\nإطارات بالثانية: ${avg ? (1000/avg).toFixed(1) : '…'}\nوقت الإطار: متوسط ${avg.toFixed(1)} ملّي ثانية · أسوأ ${worst.toFixed(1)}\nمستوى الجودة: ${quality.level} (دقّة ${Math.round(quality.scale*100)}%)\nالعناصر: ${viewer.entities.values.length}\nطلبات البلاطات: ${Number.isFinite(pending) ? pending : 'مش متاح'} · قيد المعالجة: ${Number.isFinite(processing) ? processing : 'مش متاح'}`;
+  debugBox.textContent = `أداء آخر ثانيتين\nإطارات بالثانية: ${s.fps}\nوقت الإطار: متوسط ${s.ms} ملّي ثانية · أسوأ ${s.worst}\nذاكرة الخريطة: ${s.used} / ${s.budget} ميغا\nمستوى الجودة: ${quality.level} (دقّة ${Math.round(quality.scale*100)}%)\nالعناصر: ${viewer.entities.values.length}\nطلبات البلاطات: ${Number.isFinite(pending) ? pending : 'مش متاح'} · قيد المعالجة: ${Number.isFinite(processing) ? processing : 'مش متاح'}`;
 }
 function whenVisible() {
   if (!document.hidden) return Promise.resolve();
@@ -239,42 +257,60 @@ function hideLabel(L) {
   if (L.on) { L.el.classList.remove('is-visible'); L.on = false; }
   recycleLabelNode(L);
 }
+function labelReach(L, agl, camHigh) {
+  const kind=L.p.kind;
+  if (kind==='pin') return Math.max(300000,camHigh*3);
+  if (kind==='country') return Math.max(600000,camHigh*3);
+  if (kind==='govname') return Math.max(120000,camHigh*2.5);
+  const local=Math.min(L.max,50000,20000+agl*3);
+  return kind==='city' ? Math.max(local,camHigh*1.6) : local;
+}
 function updateLabels(now, agl) {
   if (document.hidden) return;
   // Full discovery is capped at 4 Hz. Other frames visit only displayed labels.
   const scan = now-labelScan >= 250;
   if (scan) labelScan = now;
-  // Discovery inspects a fixed number, even after a long trip through many countries.
+  if (!scan && !activeLabels.length) return;
+  const camPos = viewer.camera.positionWC, camDir = viewer.camera.directionWC;
+  const camHigh = Math.max(agl, (viewer.camera.positionCartographic?.height||0)-(typeof ground==='number'&&Number.isFinite(ground)?ground:0));
+  // Always recheck visible labels (including their wider exit distance). For
+  // new ones, reject distant points before sorting or checking layer rules.
   if(scan){
     labelNodesThisScan=0;labelCandidates.length=0;candidateSet.clear();
     for(const L of activeLabels){labelCandidates.push(L);candidateSet.add(L);}
+    const consider=L=>{
+      if(!L.pos || L.removed || candidateSet.has(L))return;
+      if(L.p.kind==='country' && camHigh<60000)return;
+      const reach=labelReach(L,agl,camHigh);
+      if(Math.abs(L.pos.x-camPos.x)>=reach || Math.abs(L.pos.y-camPos.y)>=reach || Math.abs(L.pos.z-camPos.z)>=reach)return;
+      candidateSet.add(L);labelCandidates.push(L);
+    };
     if(nameLabelsDirty){nameLabelsDirty=false;for(const [iso,list] of nameLabels){const live=list.filter(L=>!L.removed);if(live.length)nameLabels.set(iso,live);else nameLabels.delete(iso);}}
-    for(const L of PIN_LABELS)if(!L.removed&&!candidateSet.has(L)){candidateSet.add(L);labelCandidates.push(L);}
+    for(const L of PIN_LABELS)consider(L);
     for(const [iso,list] of nameLabels){
       if(typeof countrySelected==='function'&&!countrySelected(iso))continue;
-      for(const L of list)if(!candidateSet.has(L)){candidateSet.add(L);labelCandidates.push(L);}
+      for(const L of list)consider(L);
     }
     const local=countryLabels.get(typeof regionShownIso==='undefined'?null:regionShownIso);
     let scanned=0;
     if(local?.length)for(;scanned<Math.min(32,local.length);scanned++){
-      const L=local[regionLabelCursor++%local.length];if(!candidateSet.has(L)){candidateSet.add(L);labelCandidates.push(L);}
+      consider(local[regionLabelCursor++%local.length]);
     }
     for(let i=0;i<Math.min(LABEL_SCAN_LIMIT-scanned,PLACES.length);i++){
-      const L=PLACES[labelCursor++%PLACES.length];if(!candidateSet.has(L)){candidateSet.add(L);labelCandidates.push(L);}
+      consider(PLACES[labelCursor++%PLACES.length]);
     }
     const kindOrder=L=>L.p.kind==='pin'?-2:L.p.kind==='country'?-1:L.p.kind==='govname'?0:L.p.kind==='city'?1:2;
     labelCandidates.sort((a,b)=>kindOrder(a)-kindOrder(b)||a.rank-b.rank);
   }
   const candidates = scan ? labelCandidates : activeLabels;
-  const camPos = viewer.camera.positionWC, camDir = viewer.camera.directionWC;
-  const camHigh = Math.max(agl, (viewer.camera.positionCartographic?.height||0)-(typeof ground==='number'&&Number.isFinite(ground)?ground:0));
+  if (!candidates.length) return;
   // Climbing packs the places closer on screen. City names shrink with altitude (down to 60%) so they keep
   // fitting side by side instead of being dropped for overlapping.
   const altScale = Math.max(.6,Math.min(1,1-.27*Math.log10(Math.max(1,camHigh/20000))));
   if(Math.abs(altScale-labelAltScale)>.02){labelAltScale=altScale;$('labels').style.setProperty('--alt-scale',altScale.toFixed(2));}
   const width = scene.canvas.clientWidth, height = scene.canvas.clientHeight;
   if(scan)labelCells.clear();
-  let kept = 0, groundedThisFrame = 0;
+  let kept = 0, groundChecked = false;
   for (const L of candidates) {
     if (kept>=LABEL_VISIBLE_LIMIT || L.removed) {hideLabel(L);continue;}
     if (!L.pos || !labelEnabled(L)) { hideLabel(L); continue; }
@@ -285,33 +321,42 @@ function updateLabels(now, agl) {
     // names (and city names, when the cities layer is on) also show from the top view. Overlaps are dropped below.
     // Continuous in altitude (no jump at any height), and a name already on screen keeps a 20% wider reach,
     // so climbing or descending a little never makes names blink.
-    const far = (L.p.kind === 'pin' ? Math.max(300000,camHigh*3) : L.p.kind === 'country' ? Math.max(600000,camHigh*3) : L.p.kind === 'govname' ? Math.max(120000,camHigh*2.5) : L.p.kind === 'city' ? Math.max(Math.min(L.max,50000,20000+agl*3),camHigh*1.6) : Math.min(L.max,50000,20000+agl*3))*(L.on?1.2:1);
+    const far = labelReach(L,agl,camHigh)*(L.on?1.2:1);
     if ((!big && agl>12000) || d <= (L.near ?? 1500) || d >= far ||
         Cesium.Cartesian3.dot(Cesium.Cartesian3.subtract(L.pos,camPos,scratch.delta),camDir)<=0) { hideLabel(L); continue; }
     const s = toWin(scene,L.pos,scratch.screen);
     if (!s || !Number.isFinite(s.x) || !Number.isFinite(s.y) || s.x<0 || s.y<0 || s.x>width || s.y>height) { hideLabel(L); continue; }
-    // Names start at a fixed height (700-1500 m), which floats in the air beside a low drone and slides as it
-    // moves. Once one is within 40 km, put it on the real ground under its place (a few per frame, once each).
-    if (!L.grounded && L.p.kind!=='country' && L.p.kind!=='pin' && d<40000 && groundedThisFrame<3 && typeof tiles!=='undefined' && tiles) {
-      groundedThisFrame++;
+    // Reserve the whole text box, not just its anchor cell; no layout reads per frame.
+    if(scan){
+      const size = labelSizeScale(), font = L.p.kind === 'govname' ? 17 : L.p.kind === 'city' ? 19 : 15;
+      // A name already shown claims a smaller box than a new one needs: it is not pushed out by a tiny zoom change.
+      const claim = (L.on ? .6 : .95)*(L.p.kind==='city'?labelAltScale:1);
+      const boxWidth = ((L.text || L.el?.textContent || '').length*font + 20)*size*claim, boxHeight = (font+12)*size*claim;
+      const left=Math.floor((s.x-boxWidth/2)/60), right=Math.floor((s.x+boxWidth/2)/60);
+      const top=Math.floor((s.y-boxHeight)/24), bottom=Math.floor(s.y/24);
+      let overlap=false;
+      for(let x=left;x<=right&&!overlap;x++) for(let y=top;y<=bottom;y++) if(labelCells.has(x+','+y)){overlap=true;break;}
+      if(overlap) { hideLabel(L); continue; }
+      // Reserve the spot before the node exists so a lower-ranked name does not flash in its place.
+      for(let x=left;x<=right;x++) for(let y=top;y<=bottom;y++) labelCells.add(x+','+y);
+    }
+    if(!L.el && (!scan || !ensureLabelNode(L)))continue;
+    // Only pick terrain for a visible label. Ray picks can cost several ms.
+    // A missing tile can take seconds: space retries out instead of exhausting
+    // them in the first few frames and leaving the name floating forever.
+    if (!groundChecked && !L.grounded && d<40000 && L.p.kind!=='country' && L.p.kind!=='pin' &&
+        now >= (L.retryGroundAt || 0) && typeof tiles!=='undefined' && tiles) {
+      groundChecked = true;
       const cg = L.ll || (L.ll = Cesium.Cartographic.fromCartesian(L.pos));
       const g = tiles.getHeight(cg, scene) ?? scene.globe?.getHeight(cg);
-      if (Number.isFinite(g) && g > -450 && g < 6000) { L.pos = Cesium.Cartesian3.fromRadians(cg.longitude, cg.latitude, g + 30); L.grounded = true; }
-      else if ((L.groundTries = (L.groundTries||0)+1) > 40) L.grounded = true;   // never loads: keep the old height
+      if (Number.isFinite(g) && g > -450 && g < 6000) {
+        L.pos = Cesium.Cartesian3.fromRadians(cg.longitude, cg.latitude, g + 30);
+        L.grounded = true;
+      } else {
+        L.groundDelay = Math.min(2000, (L.groundDelay || 0) + 250);
+        L.retryGroundAt = now + L.groundDelay;
+      }
     }
-    // Reserve the whole text box, not just its anchor cell; no layout reads per frame.
-    const size = labelSizeScale(), font = L.p.kind === 'govname' ? 17 : L.p.kind === 'city' ? 19 : 15;
-    // A name already shown claims a smaller box than a new one needs: it is not pushed out by a tiny zoom change.
-    const claim = (L.on ? .6 : .95)*(L.p.kind==='city'?labelAltScale:1);
-    const boxWidth = ((L.text || L.el?.textContent || '').length*font + 20)*size*claim, boxHeight = (font+12)*size*claim;
-    const left=Math.floor((s.x-boxWidth/2)/60), right=Math.floor((s.x+boxWidth/2)/60);
-    const top=Math.floor((s.y-boxHeight)/24), bottom=Math.floor(s.y/24);
-    let overlap=false;
-    if(scan)for(let x=left;x<=right;x++) for(let y=top;y<=bottom;y++) if(labelCells.has(x+','+y)) overlap=true;
-    if(overlap) { hideLabel(L); continue; }
-    // Reserve the spot before the node exists: a lower-ranked name must not pop in for one scan and get evicted.
-    if(scan)for(let x=left;x<=right;x++) for(let y=top;y<=bottom;y++) labelCells.add(x+','+y);
-    if(!L.el && (!scan || !ensureLabelNode(L)))continue;
     const x = Math.round(s.x), y = Math.round(s.y);
     if (x !== L.x || y !== L.y) { L.el.style.transform = `translate(${x}px,${y}px) translate(-50%,-100%)`; L.x=x; L.y=y; }
     if (!L.on) { L.el.classList.add('is-visible'); L.on=true; }

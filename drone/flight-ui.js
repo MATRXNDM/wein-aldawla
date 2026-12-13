@@ -156,23 +156,36 @@ function worldMiniPaths(){
 }
 const WORLD_MINI_SPAN=30;   // degrees of latitude across the small map
 function drawWorldMini(ctx){
-  if(ctx.canvas&&ctx.canvas.offsetParent===null)return;   // small map switched off: don't draw the world every 200 ms
   const w=worldMiniPaths();if(!w)return;
   const scale=360/WORLD_MINI_SPAN,cos=Math.max(.2,Math.cos(st.lat*Math.PI/180));
   const m=new DOMMatrix([cos*scale,0,0,-scale,180-st.lon*cos*scale,180+st.lat*scale]);
   const land=new Path2D(),lines=new Path2D();land.addPath(w.land,m);lines.addPath(w.lines,m);
   ctx.fillStyle='#2f5a45aa';ctx.fill(land,'evenodd');ctx.strokeStyle='#d8e6f0';ctx.lineWidth=1.5;ctx.stroke(lines);
 }
-function updateNavigation(now) {
-  if (document.hidden) return;
-  if (now-uiTime < 200) return; uiTime = now;
-  const heading = ((st.heading*180/Math.PI)%360+360)%360;
-  $('compass-track').style.transform = `translateX(${-heading*2}px)`;
-  const canvas = $('minimap'), ctx = canvas.getContext('2d');
+let lastMiniView = null;
+// Read settings rather than layout (offsetParent forces a synchronous reflow
+// just after the label transforms). The screen picker loads after this file.
+function showsFlightPart(part) {
+  return !prefs.hideAll && !(typeof photoMode!=='undefined' && photoMode) &&
+    (typeof screenParts==='undefined' || screenParts[part]);
+}
+function drawMinimap(force) {
+  if (!showsFlightPart('minimap')) {
+    lastMiniView=null;
+    return;
+  }
+  const canvas = $('minimap');
+  const worldMode = !mapProject || prefs.governorateLayer === false || (miniPaths.length > 0 && !miniPaths.some(p => countrySelected(p.f.properties.iso)));
+  // The canvas keeps its pixels when hovering. The only change to the visited set
+  // during play is a new visit. New country paths and world data have new identities.
+  const view = [st.lon,st.lat,st.heading,prefs.mapRotate,prefs.mapScale,canvas.width,canvas.height,
+    worldMode,worldMode ? worldMini : miniPaths,here.reg,visitedRegions.size];
+  if (!force && lastMiniView && view.every((value,i)=>value===lastMiniView[i])) return;
+  lastMiniView = worldMode && !worldMini ? null : view;
+  const ctx = canvas.getContext('2d');
   ctx.setTransform(canvas.width/360,0,0,canvas.height/360,0,0); ctx.clearRect(0,0,360,360);
   const mapAngle = prefs.mapRotate ? -st.heading : 0, mapFit = prefs.mapRotate ? Math.SQRT1_2 : 1;
   ctx.save(); ctx.translate(180,180); ctx.rotate(mapAngle); ctx.scale(mapFit,mapFit); ctx.translate(-180,-180);
-  const worldMode = !mapProject || prefs.governorateLayer === false || (miniPaths.length > 0 && !miniPaths.some(p => countrySelected(p.f.properties.iso)));
   if (worldMode) drawWorldMini(ctx);
   else for (const {f,path} of miniPaths) {
     if(!countrySelected(f.properties.iso)||!prefs.governorateLayer)continue;
@@ -200,8 +213,21 @@ function updateNavigation(now) {
     ctx.strokeStyle='white';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(20,332);ctx.lineTo(20,340);ctx.lineTo(20+width,340);ctx.lineTo(20+width,332);ctx.stroke();
     ctx.textAlign='left';ctx.font='20px system-ui';ctx.fillStyle='white';ctx.fillText(km.toLocaleString('ar')+' كم تقريباً',20,329);
   }
+}
+function updateNavigation(now) {
+  if (document.hidden) return;
+  if (now-uiTime < 200) return;
+  drawMinimap(uiTime===-Infinity);
+  uiTime = now;
+  if (showsFlightPart('compass')) {
+    const heading = ((st.heading*180/Math.PI)%360+360)%360;
+    $('compass-track').style.transform = `translateX(${-heading*2}px)`;
+  }
   // Keep selected coordinates stable for copying.
-  if (document.activeElement !== $('coordinates')) $('coordinates').value = st.lat.toFixed(5)+', '+st.lon.toFixed(5);
+  if (showsFlightPart('hud') && document.activeElement !== $('coordinates')) {
+    const value = st.lat.toFixed(5)+', '+st.lon.toFixed(5);
+    if ($('coordinates').value!==value) $('coordinates').value=value;
+  }
   const shadow = $('shadow');
   // Never project a guessed ground height: hide the shadow until a tile supplies it.
   const g = sampleGroundHeight(now);

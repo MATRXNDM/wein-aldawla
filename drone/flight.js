@@ -81,6 +81,19 @@ addEventListener("mousemove", e => {
 const vel = { f: 0, s: 0, u: 0 };   // current speeds (forward, sideways, up), eased towards what the keys ask
 const ease = (cur, target, rate, dt) => cur + (target - cur) * (1 - Math.exp(-rate * dt));
 let last = performance.now(), sampleT = 0, placeT = 0, hudT = 0, roll = 0, pitchTilt = 0;
+let lastReadout = '', lastAltitude = -1;
+// Cesium also picks the surface under the camera on every move. It is
+// separate from our direct 5 Hz drone height sample. Space those extra
+// camera checks out only with fresh ground and plenty of clearance.
+let lastCameraCheck = -Infinity;
+function updateCameraSampling(now) {
+  const cameraHeight = viewer.camera.positionCartographic?.height;
+  const high = !flight && groundSpeed < 900 && Math.abs(vel.u) < 150 &&
+    Number.isFinite(groundSampleValue) && now-groundSampleTime < 300 &&
+    Math.min(st.h,cameraHeight)-Math.max(groundSampleValue,ground) > 300;
+  tiles.enableCollision = !high || now-lastCameraCheck >= 120;
+  if (tiles.enableCollision) lastCameraCheck = now;
+}
 let hiddenAt = document.hidden ? performance.now() : null;
 viewer.useDefaultRenderLoop = !document.hidden;
 document.addEventListener('visibilitychange', () => {
@@ -152,7 +165,7 @@ scene.preRender.addEventListener(() => {
   updateRegionVisibility(now);
   updateLabels(now, agl);
   if (tiles) {
-    const travel = Math.max(flight ? 1 : 0, Math.min(1, Math.hypot(vel.f,vel.s,vel.u)/2500), Math.min(1,Math.max(0,agl-1500)/8500));
+    updateCameraSampling(now);
     tiles.maximumScreenSpaceError = ease(tiles.maximumScreenSpaceError,16+4*Math.min(1,Math.max(0,(agl-1500)/8500))+quality.sse,2,dt);
     // 16 is Cesium's normal detail. It was 8 below 1.5 km (about 4x the ground triangles and textures), which
     // is what dragged the frame rate down near the ground; and the automatic quality relief was scaled away
@@ -160,10 +173,17 @@ scene.preRender.addEventListener(() => {
   }
   updateNavigation(now);
   if ((hudT += dt) < 0.15) return; hudT = 0;
-  $("hud-readout").innerHTML = `ارتفاع ${Math.round(st.h).toLocaleString()} م &nbsp; فوق الأرض ${Math.round(agl)} م<br>سرعة ${Math.round(groundSpeed * 3.6)} كم/س &nbsp; اتجاه ${String(Math.round(((st.heading * 180 / Math.PI) % 360 + 360) % 360)).padStart(3, "0")}°`;
-  if (idle) $('hud-readout').append(' · واقف');
-  $('speed-fill').style.transform = 'scaleX(' + Math.min(1,Math.hypot(vel.f,vel.s)/(speed*6*Math.hypot(1,.8))) + ')';
-  $('altitude-fill').style.transform = 'scaleY(' + Math.min(1,agl/10000) + ')';
-  $('altitude-value').textContent = Math.round(agl).toLocaleString('ar') + ' م';
+  if (showsFlightPart('hud')) {
+    const readout = `ارتفاع ${Math.round(st.h).toLocaleString()} م &nbsp; فوق الأرض ${Math.round(agl)} م<br>سرعة ${Math.round(groundSpeed * 3.6)} كم/س &nbsp; اتجاه ${String(Math.round(((st.heading * 180 / Math.PI) % 360 + 360) % 360)).padStart(3, "0")}°${idle ? ' · واقف' : ''}`;
+    if (readout !== lastReadout) { $('hud-readout').innerHTML = readout; lastReadout = readout; }
+    $('speed-fill').style.transform = 'scaleX(' + Math.min(1,Math.hypot(vel.f,vel.s)/(speed*6*Math.hypot(1,.8))) + ')';
+  }
+  if (showsFlightPart('altimeter')) {
+    $('altitude-fill').style.transform = 'scaleY(' + Math.min(1,agl/10000) + ')';
+    if (lastAltitude!==Math.round(agl)) {
+      lastAltitude=Math.round(agl);
+      $('altitude-value').textContent = lastAltitude.toLocaleString('ar') + ' م';
+    }
+  }
 });
 initViewport();
