@@ -29,16 +29,20 @@ function workerGeometry(type,extra={}){
     geometryWorker.onerror=stopGeometryWorker;
     geometryWorker.onmessage=e=>{const r=geometryReplies.get(e.data.id);if(!r)return;geometryReplies.delete(e.data.id);clearTimeout(r.timer);e.data.error?r.reject(Error(e.data.error)):r.resolve(e.data.result);};
   }
-  return new Promise((resolve,reject)=>{const id=++geometryRequest,timer=setTimeout(()=>{geometryReplies.delete(id);reject(Error('Geometry worker timeout'));stopGeometryWorker();},20000);geometryReplies.set(id,{resolve,reject,timer});geometryWorker.postMessage({id,type,...extra});});
+  return new Promise((resolve,reject)=>{const id=++geometryRequest,timer=setTimeout(()=>{geometryReplies.delete(id);reject(Error('Geometry worker timeout'));},20000);geometryReplies.set(id,{resolve,reject,timer});geometryWorker.postMessage({id,type,...extra});});
 }
 function loadFullGeometry(iso,signal){
   const run=async()=>{
     if(signal?.aborted)return;
     const abort=()=>geometryWorker?.postMessage({type:'drop',iso});
     signal?.addEventListener('abort',abort,{once:true});
-    try{await workerGeometry('load',{iso,file:typeof lazyCountries==='undefined'?undefined:lazyCountries.get(iso)?.file});}
+    const row=typeof lazyCountries==='undefined'?null:lazyCountries.get(iso);
+    try{
+      const ready=await workerGeometry('load',{iso,file:row?.file,liteFile:row?.liteFile||'regions-lite/'+iso+'.json',overviewFile:row?.overviewFile,bb:row?.bb});
+      if(ready==='lite')console.warn('Using simplified region geometry for',iso);
+    }
     catch(err){if(!signal?.aborted&&!geometryWorkerFailed){
-      geometryWorkerFailed=true;console.warn('Using local overview geometry:',err.message);
+      console.warn('Using local overview geometry:',err.message);
       const note=document.createElement('p');note.textContent='فحص الحدود بالخلفية مو متاح بهالمتصفّح؛ عم نستخدم الحدود المبسّطة، فالدقّة قرب الحدود والجزر الصغيرة أقل.';
       $('help-panel').append(note);
     }}
@@ -48,7 +52,8 @@ function loadFullGeometry(iso,signal){
 }
 function dropFullGeometry(iso){geometryWorker?.postMessage({type:'drop',iso});}
 async function loadCountryOverview(iso,signal){
-  const response=await fetch('regions-lite/'+iso+'.json',{signal});if(!response.ok)throw Error('Country data: '+response.status);
+  const file=typeof lazyCountries==='undefined'?null:lazyCountries.get(iso)?.liteFile;
+  const response=await fetch(file||'regions-lite/'+iso+'.json',{signal});if(!response.ok)throw Error('Country data: '+response.status);
   return response.json(); // Generated files are <= 150 KB; no heavy JSON parse on the UI thread.
 }
 let cityChunkIndex=null;
@@ -91,12 +96,11 @@ function paintMeter(s) {
   if (meterMemory.textContent !== memory) meterMemory.textContent = memory;
 }
 // Adaptive quality: the page is GPU-bound on integrated graphics (4x MSAA at full HD halves the frame rate).
-// Trade anti-aliasing first, then pixels and far detail, to hold a smooth rate; step back up when there is headroom.
-// Level 0 is full sharpness (no MSAA: it doubles the GPU cost; no FXAA: it blurs). Far detail goes before pixels.
+// Keep the same adaptive ladder in each user-selected preset.
 // Ground detail is given up first; the picture's resolution only as a last resort (lower resolution is what
 // makes the drone look pixelated). FXAA smooths the drone's edges cheaply while resolution is full.
 const QUALITY_LEVELS = [{scale:1,sse:0,aa:true},{scale:1,sse:8,aa:true},{scale:1,sse:16,aa:true},{scale:.87,sse:20,aa:false},{scale:.75,sse:24,aa:false}];
-const quality = {level:0, scale:1, sse:0, checked:0, slow:0, fast:0, holdUntil:0, raisedAt:-Infinity};
+const quality = {profile:'auto',tone:'natural',level:0, scale:1, sse:0, checked:0, slow:0, fast:0, holdUntil:0, raisedAt:-Infinity};
 // Phones and tablets: 1.25 device pixels per CSS pixel looked pixelated on 3x phone screens; 2 (11 Dec) was sharp but
 // slowed the iPad down.
 const touchScreen = matchMedia('(pointer: coarse)').matches;
@@ -106,7 +110,42 @@ const touchScreen = matchMedia('(pointer: coarse)').matches;
 // Same on computers (11 Dec): Windows laptops at 125-150% scaling drew a half to two thirds of their real pixels.
 viewer.useBrowserRecommendedResolution = false;
 // 1.6 on touch screens (11 Dec) dropped frames once pixels became real; 1.4 keeps it sharp and lighter.
-function baseResolution() { return Math.min(1, (touchScreen ? (lowMemory ? 1.15 : 1.4) : 1.25)/Math.max(.5, window.devicePixelRatio || 1)); }
+function baseResolution() {
+  const dpr=Math.max(.5,window.devicePixelRatio||1);
+  const normal=touchScreen?(lowMemory?1.15:1.4):1.25;
+  if(quality.profile==='light')return Math.min(.9,(touchScreen?1.05:1)/dpr);
+  // A detail preference cannot override the recovery cap or a struggling GPU.
+  if(quality.profile==='detail'&&!lowMemory&&quality.level<2){
+    const area=(window.innerWidth||1)*(window.innerHeight||1);
+    const extra=Math.min(touchScreen?1.65:1.6,Math.sqrt((touchScreen?2500000:4400000)/area));
+    return Math.min(1,Math.max(normal,extra)/dpr);
+  }
+  return Math.min(1,normal/dpr);
+}
+function terrainError(agl,speed,travelling){
+  const high=Math.max(0,Math.min(1,(agl-1500)/8500));
+  let goal=16+4*high;
+  if(quality.profile==='light')goal+=7;
+  if(quality.profile==='detail'&&!lowMemory&&quality.level<2&&!travelling){
+    // Spend extra triangles on nearby scenery once the pilot slows down.
+    goal-=(touchScreen?2:4)*(1-high)*Math.max(0,1-speed/170);
+  }
+  return goal+quality.sse;
+}
+function applyViewPreferences(profile,tone,reset=false){
+  if(!['auto','detail','light'].includes(profile))profile='auto';
+  if(!['natural','clear','warm'].includes(tone))tone='natural';
+  quality.profile=profile;quality.tone=tone;
+  // Only the 3D view is graded. Leave names, panels and attribution alone.
+  scene.canvas.style.filter=tone==='clear'?'saturate(1.13) contrast(1.05) brightness(1.02)':
+    tone==='warm'?'sepia(.16) saturate(1.12) contrast(1.025)':'';
+  if(reset){
+    quality.fast=quality.slow=0;quality.holdUntil=0;
+    quality.checked=performance.now()+1200;
+  }
+  setQuality(reset?Math.min(1,quality.level):quality.level);
+  viewer.resize();scene.requestRender();
+}
 function setQuality(level, save) {
   quality.level = Math.max(0, Math.min(QUALITY_LEVELS.length-1, level));
   const q = QUALITY_LEVELS[quality.level]; quality.scale = q.scale; quality.sse = q.sse;
@@ -178,7 +217,33 @@ let labelCursor=0, labelCandidates=[];
 let regionLabelCursor=0;
 const LABEL_SCAN_LIMIT=96, LABEL_VISIBLE_LIMIT=72;
 let labelAltScale=1;
-const labelCells = new Set();
+const labelRects=new Float32Array(4*LABEL_VISIBLE_LIMIT),labelExclusions=[];
+let labelRectCount=0;
+const labelMeasure=document.createElement('canvas').getContext?.('2d');
+// Text metrics are cached at 100% scale. No layout reads from the moving DOM.
+function reserveLabel(L,s,width,height,size){
+ const kind=L.p.kind,city=kind==='city',province=kind==='govname',pin=kind==='pin';
+ const font=province?16:city?17:kind==='country'?24:15;
+ if(!L.textWidth){
+  const text=L.text||L.el?.textContent||'';
+  if(labelMeasure){
+   labelMeasure.font=(province?'700 ':city?'600 ':'650 ')+font+'px Alexandria, system-ui, "Segoe UI", Tahoma, sans-serif';
+   L.textWidth=labelMeasure.measureText(text).width;
+  }else L.textWidth=text.length*font;
+ }
+ const scale=size*(city?Math.max(.71,labelAltScale):province?Math.max(.81,labelAltScale):1);
+ const w=Math.ceil(L.textWidth*scale)+(kind==='country'?42:24),h=Math.ceil(1.4*font*scale)+(province||pin?12:9);
+ const left=s.x-w/2,right=s.x+w/2,top=s.y-h,bottom=s.y+2;
+ if(!pin&&(left<0||right>width||top<0||bottom>height))return false;
+ if(!pin)for(const b of labelExclusions)if(b.left<right&&b.right>left&&b.top<bottom&&b.bottom>top)return false;
+ const gap=L.on?0:3;
+ for(let i=0;i<labelRectCount;i+=4){
+  if(labelRects[i]<right+gap&&labelRects[i+1]>left-gap&&labelRects[i+2]<bottom+gap&&labelRects[i+3]>top-gap)return false;
+ }
+ if(labelRectCount>=labelRects.length)return false;
+ labelRects[labelRectCount++]=left;labelRects[labelRectCount++]=right;labelRects[labelRectCount++]=top;labelRects[labelRectCount++]=bottom;
+ return true;
+}
 const candidateSet=new Set(), labelNodePool=[], countryLabels=new Map();
 let labelNodesCreated=0, labelNodesThisScan=0;
 let labelRank=0, nameLabelsDirty=false;
@@ -206,8 +271,9 @@ function regionLabel(f,css){
 // The country's own name, in its colour, at the middle of its box: shown from high up only.
 function countryNameLabel(iso,bb,name){
   if(!bb||!name)return null;
+  const center=typeof lazyCountries!=='undefined'&&lazyCountries.get(iso)?.frame;
   return addPlaceLabel({p:{kind:'country'},iso,text:name,className:'plabel cname',
-    pos:Cesium.Cartesian3.fromDegrees((bb[0]+bb[2])/2,(bb[1]+bb[3])/2,1500),max:Infinity,near:0});
+    pos:Cesium.Cartesian3.fromDegrees(center?center[0]:(bb[0]+bb[2])/2,center?center[1]:(bb[1]+bb[3])/2,1500),max:Infinity,near:0});
 }
 function ensureLabelNode(L){
   if(L.el)return true;
@@ -300,20 +366,34 @@ function updateLabels(now, agl) {
       consider(PLACES[labelCursor++%PLACES.length]);
     }
     const kindOrder=L=>L.p.kind==='pin'?-2:L.p.kind==='country'?-1:L.p.kind==='govname'?0:L.p.kind==='city'?1:2;
-    labelCandidates.sort((a,b)=>kindOrder(a)-kindOrder(b)||a.rank-b.rank);
+    labelCandidates.sort((a,b)=>kindOrder(a)-kindOrder(b)||(b.p.prominence||0)-(a.p.prominence||0)||a.rank-b.rank);
   }
   const candidates = scan ? labelCandidates : activeLabels;
   if (!candidates.length) return;
   // Climbing packs the places closer on screen. City names shrink with altitude (down to 60%) so they keep
   // fitting side by side instead of being dropped for overlapping.
   const altScale = Math.max(.6,Math.min(1,1-.27*Math.log10(Math.max(1,camHigh/20000))));
-  if(Math.abs(altScale-labelAltScale)>.02){labelAltScale=altScale;$('labels').style.setProperty('--alt-scale',altScale.toFixed(2));}
+  if(Math.abs(altScale-labelAltScale)>.02){
+    labelAltScale=altScale;
+    $('labels').style.setProperty('--alt-scale',Math.max(.71,altScale).toFixed(2));
+    $('labels').style.setProperty('--province-scale',Math.max(.81,altScale).toFixed(2));
+  }
   const width = scene.canvas.clientWidth, height = scene.canvas.clientHeight;
-  if(scan)labelCells.clear();
+  if(scan)labelRectCount=0;
+  const size=scan?labelSizeScale():1;
+  const maxCities=camHigh>750000?Math.max(4,Math.round(width*height/105000)):camHigh>200000?18:LABEL_VISIBLE_LIMIT;
+  let cityLabels=0;
   let kept = 0, groundChecked = false;
   for (const L of candidates) {
     if (kept>=LABEL_VISIBLE_LIMIT || L.removed) {hideLabel(L);continue;}
-    if (!L.pos || !labelEnabled(L)) { hideLabel(L); continue; }
+    if (!L.pos || !labelEnabled(L,camHigh)) { hideLabel(L); continue; }
+    if(L.p.kind==='city'&&cityLabels>=maxCities){hideLabel(L);continue;}
+    // At orbital distances a screen projection alone also returns places
+    // behind the Earth. Reject them before they can crowd out visible names.
+    if(camHigh>80000){
+      const p=L.pos;
+      if((camPos.x-p.x)*p.x+(camPos.y-p.y)*p.y+(camPos.z-p.z)*p.z < -1.4e11){hideLabel(L);continue;}
+    }
     const big = L.p.kind === 'city' || L.p.kind === 'airport' || L.p.kind === 'port' || L.p.kind === 'govname' || L.p.kind === 'country' || L.p.kind === 'pin';
     if(L.p.kind==='country'&&camHigh<(L.on?50000:60000)){hideLabel(L);continue;}
     const d = Cesium.Cartesian3.distance(camPos,L.pos);
@@ -327,19 +407,8 @@ function updateLabels(now, agl) {
     const s = toWin(scene,L.pos,scratch.screen);
     if (!s || !Number.isFinite(s.x) || !Number.isFinite(s.y) || s.x<0 || s.y<0 || s.x>width || s.y>height) { hideLabel(L); continue; }
     // Reserve the whole text box, not just its anchor cell; no layout reads per frame.
-    if(scan){
-      const size = labelSizeScale(), font = L.p.kind === 'govname' ? 17 : L.p.kind === 'city' ? 19 : 15;
-      // A name already shown claims a smaller box than a new one needs: it is not pushed out by a tiny zoom change.
-      const claim = (L.on ? .6 : .95)*(L.p.kind==='city'?labelAltScale:1);
-      const boxWidth = ((L.text || L.el?.textContent || '').length*font + 20)*size*claim, boxHeight = (font+12)*size*claim;
-      const left=Math.floor((s.x-boxWidth/2)/60), right=Math.floor((s.x+boxWidth/2)/60);
-      const top=Math.floor((s.y-boxHeight)/24), bottom=Math.floor(s.y/24);
-      let overlap=false;
-      for(let x=left;x<=right&&!overlap;x++) for(let y=top;y<=bottom;y++) if(labelCells.has(x+','+y)){overlap=true;break;}
-      if(overlap) { hideLabel(L); continue; }
-      // Reserve the spot before the node exists so a lower-ranked name does not flash in its place.
-      for(let x=left;x<=right;x++) for(let y=top;y<=bottom;y++) labelCells.add(x+','+y);
-    }
+    if(scan&&!reserveLabel(L,s,width,height,size)){hideLabel(L);continue;}
+    if(L.p.kind==='city')cityLabels++;
     if(!L.el && (!scan || !ensureLabelNode(L)))continue;
     // Only pick terrain for a visible label. Ray picks can cost several ms.
     // A missing tile can take seconds: space retries out instead of exhausting
@@ -349,7 +418,7 @@ function updateLabels(now, agl) {
       groundChecked = true;
       const cg = L.ll || (L.ll = Cesium.Cartographic.fromCartesian(L.pos));
       const g = tiles.getHeight(cg, scene) ?? scene.globe?.getHeight(cg);
-      if (Number.isFinite(g) && g > -450 && g < 6000) {
+      if (Number.isFinite(g) && g > -450 && g < 9000) {
         L.pos = Cesium.Cartesian3.fromRadians(cg.longitude, cg.latitude, g + 30);
         L.grounded = true;
       } else {

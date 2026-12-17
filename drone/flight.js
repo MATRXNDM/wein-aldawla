@@ -81,7 +81,16 @@ addEventListener("mousemove", e => {
 const vel = { f: 0, s: 0, u: 0 };   // current speeds (forward, sideways, up), eased towards what the keys ask
 const ease = (cur, target, rate, dt) => cur + (target - cur) * (1 - Math.exp(-rate * dt));
 let last = performance.now(), sampleT = 0, placeT = 0, hudT = 0, roll = 0, pitchTilt = 0;
-let lastReadout = '', lastAltitude = -1;
+let lastAltitude = -1;
+const flightFields = ['flight-height','flight-speed','flight-agl','flight-heading'].map(id=>document.getElementById(id));
+const flightValues = [];
+function writeFlightValue(index,value) {
+  if (value === flightValues[index]) return;
+  flightValues[index] = value;
+  const field = flightFields[index];
+  if (!field) return;
+  field.textContent = index===0 ? value.toLocaleString('en-US') : index===3 ? String(value).padStart(3,'0')+'°' : String(value);
+}
 // Cesium also picks the surface under the camera on every move. It is
 // separate from our direct 5 Hz drone height sample. Space those extra
 // camera checks out only with fresh ground and plenty of clearance.
@@ -124,6 +133,7 @@ scene.preRender.addEventListener(() => {
   const oldLon = st.lon, oldLat = st.lat, wasFlight = !!flight;
   const latM = 111320, lonM = latM * Math.max(.0001,Math.cos(st.lat * Math.PI / 180));
   if (!flight && !panelOpen()) {
+  if((fwd||side||up)&&typeof clearMapFrame==='function')clearMapFrame();
   st.lat += (Math.cos(st.heading) * vel.f - Math.sin(st.heading) * vel.s) * dt / latM;
   st.lon += (Math.sin(st.heading) * vel.f + Math.cos(st.heading) * vel.s) * dt / lonM;
   st.h = Math.min(3000000, Math.max(ground + 25, st.h + vel.u * dt));   // up to 3000 km: the whole region, then the Earth
@@ -138,10 +148,10 @@ scene.preRender.addEventListener(() => {
   roll = ease(roll, Math.max(-1,Math.min(1,vel.s / Math.max(1, speed))) * 0.3, 6, dt);
   pitchTilt = ease(pitchTilt, -Math.max(-1,Math.min(1,vel.f / Math.max(1, speed))) * 0.2, 6, dt);
   // ground height under the drone (Google tiles only); coarse tiles can report wild heights, keep only real ones
-  if ((sampleT += dt) >= 0.2) {
+  if ((sampleT += dt) >= 0.2 && (!flight||!flight.arc)) {
     sampleT = 0;
     const g = sampleGroundHeight(now);
-    if (Number.isFinite(g) && g > -450 && g < 2850) ground = g;
+    if (Number.isFinite(g) && g > -450 && g < 9000) ground = g;
     paintNear();
   }
   // the drone model: placed and turned, propellers spinning
@@ -151,8 +161,12 @@ scene.preRender.addEventListener(() => {
   hoverAmount = prefs.reduceMotion ? 0 : ease(hoverAmount, idle ? .18 : 0, 4, dt);
   if (drone) {
     const modelPos = Cesium.Cartesian3.fromDegrees(st.lon,st.lat,st.h + Math.sin(hoverTime*2.4)*hoverAmount,undefined,scratch.modelPosition);
+    // Another flying character (flyers.js) places itself; the default drone keeps the code below.
+    if (typeof poseFlyer === "function" && poseFlyer(modelPos, roll + windX, pitchTilt + windY, dt, speed)) {}
+    else {
     scratch.rotation.heading = st.heading + Math.PI / 2; scratch.rotation.pitch = roll + windX; scratch.rotation.roll = pitchTilt + windY;
     drone.modelMatrix = Cesium.Transforms.headingPitchRollToFixedFrame(modelPos, scratch.rotation, undefined, undefined, scratch.model);
+    }
     spin += dt * 60;
     Cesium.Matrix3.fromRotationZ(spin, scratch.propRotation);
     Cesium.Matrix4.fromRotation(scratch.propRotation, scratch.propMatrix);
@@ -166,7 +180,8 @@ scene.preRender.addEventListener(() => {
   updateLabels(now, agl);
   if (tiles) {
     updateCameraSampling(now);
-    tiles.maximumScreenSpaceError = ease(tiles.maximumScreenSpaceError,16+4*Math.min(1,Math.max(0,(agl-1500)/8500))+quality.sse,2,dt);
+    const error=terrainError(agl,groundSpeed+Math.abs(vel.u),!!flight);
+    if(Math.abs(tiles.maximumScreenSpaceError-error)>.04)tiles.maximumScreenSpaceError=ease(tiles.maximumScreenSpaceError,error,2,dt);
     // 16 is Cesium's normal detail. It was 8 below 1.5 km (about 4x the ground triangles and textures), which
     // is what dragged the frame rate down near the ground; and the automatic quality relief was scaled away
     // there (x agl/8000), so it could not help exactly where it was needed. Now it applies in full everywhere.
@@ -174,8 +189,10 @@ scene.preRender.addEventListener(() => {
   updateNavigation(now);
   if ((hudT += dt) < 0.15) return; hudT = 0;
   if (showsFlightPart('hud')) {
-    const readout = `ارتفاع ${Math.round(st.h).toLocaleString()} م &nbsp; فوق الأرض ${Math.round(agl)} م<br>سرعة ${Math.round(groundSpeed * 3.6)} كم/س &nbsp; اتجاه ${String(Math.round(((st.heading * 180 / Math.PI) % 360 + 360) % 360)).padStart(3, "0")}°${idle ? ' · واقف' : ''}`;
-    if (readout !== lastReadout) { $('hud-readout').innerHTML = readout; lastReadout = readout; }
+    writeFlightValue(0, Math.round(st.h));
+    writeFlightValue(1, Math.round(groundSpeed * 3.6));
+    writeFlightValue(2, Math.round(agl));
+    writeFlightValue(3, (Math.round(st.heading * 180 / Math.PI) % 360 + 360) % 360);
     $('speed-fill').style.transform = 'scaleX(' + Math.min(1,Math.hypot(vel.f,vel.s)/(speed*6*Math.hypot(1,.8))) + ')';
   }
   if (showsFlightPart('altimeter')) {

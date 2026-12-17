@@ -1,6 +1,7 @@
 // C1 adds only a small catalogue at startup. Geometry is requested on approach or selection.
 const lazyCountries=new Map(), lazyRequests=new Map();
 const lazyControllers=new Map(), lazyUsed=new Map();
+const failedLazyCountries=new Set();
 const countryReleases=new Map();
 const lazyWanted=new Set();
 const LAZY_LIMIT=4;
@@ -51,8 +52,15 @@ async function ensureCountry(iso) {
       if(controller.signal.aborted)throw new DOMException('Cancelled','AbortError');
     if(!countrySelected(iso))throw new DOMException('Country not selected','AbortError');
     REG.push(...features);countryRegions.set(iso,features);
-    if(typeof loadSelectedPlaces==='function')await loadSelectedPlaces(iso,controller.signal);
-    if(typeof loadSelectedCities==='function'&&prefs.citiesLayer)await loadSelectedCities(iso,controller.signal);
+    // City and transport files are optional. A missing file must never
+    // evict already usable country and province geometry.
+    try{
+      if(typeof loadSelectedCities==='function'&&prefs.citiesLayer&&cityOn(iso))await loadSelectedCities(iso,controller.signal);
+      else if(typeof loadSelectedPlaces==='function')await loadSelectedPlaces(iso,controller.signal);
+    }catch(err){
+      if(err.name==='AbortError')throw err;
+      console.warn('Some places unavailable for',iso);
+    }
     refreshCountryDestinations();renderVisits();
     lazyUsed.set(iso,performance.now());labelCursor=0;labelScan=-Infinity;
     return features;
@@ -60,7 +68,10 @@ async function ensureCountry(iso) {
   });
   lazyTail=request;
   lazyRequests.set(iso,request);
-  try { return await request; } finally { lazyRequests.delete(iso);lazyControllers.delete(iso); }
+  failedLazyCountries.delete(iso);
+  try { return await request; }
+  catch(err){if(err.name!=='AbortError')failedLazyCountries.add(iso);throw err;}
+  finally { lazyRequests.delete(iso);lazyControllers.delete(iso); }
 }
 async function removeCountryLabels(iso){
   unregisterRegionLocation(iso);

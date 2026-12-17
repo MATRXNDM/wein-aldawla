@@ -23,7 +23,13 @@ function initViewport() {
   const rail = document.createElement('div'); rail.id = 'tools-rail';
   const legendToggle = document.createElement('details'); legendToggle.className = 'legend-toggle box';
   const summary = document.createElement('summary'); summary.textContent = 'شرح الرموز';
-  legendToggle.open = !matchMedia('(max-width:650px), (pointer:coarse)').matches;
+  let showLegend=false;
+  try{showLegend=localStorage.getItem('drone-legend-desktop')==='1';}catch(_){}
+  const compact=matchMedia('(max-width:650px), (pointer:coarse)').matches;
+  legendToggle.open = !matchMedia('(max-width:650px), (pointer:coarse)').matches && showLegend;
+  if(!compact)legendToggle.addEventListener?.('toggle',()=>{
+    try{localStorage.setItem('drone-legend-desktop',legendToggle.open?'1':'0');}catch(_){}
+  });
   legendToggle.append(summary,$('legend'));
   rail.append($('tools'),legendToggle,$('reg-card')); dock.append(rail);
   for (const id of ['hud','minimap','visits','altimeter','credits']) dock.append($(id));

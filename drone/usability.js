@@ -8,8 +8,50 @@ function openHelp() {
 }
 function showFirstHelp() { if (!prefs.helpSeen && !prefs.hideAll) openHelp(); }
 let cameraMode = 0, cameraRange = null, cameraPitch = st.look;
+// A country can be wider than the view at the drone's altitude ceiling.
+// Pull back only the camera for this framing. Keep the manual flying limits.
+let mapFrameTarget=null;
+function setMapFrame(target){
+  mapFrameTarget=target;
+  if(typeof borderQueryTime!=='undefined')borderQueryTime=-Infinity;
+  document.body.classList.toggle('sight-framed',!!target.sightKey);
+  if(target.sightKey&&typeof cityTour!=='undefined'&&cityTour?.beam)cityTour.beam.show=false;
+  if(target.countryView){
+    $('place').dataset.view=target.countryView;
+    document.body.classList.add('country-framed');
+  }
+}
+function clearMapFrame(){
+  if(!mapFrameTarget)return;
+  if(mapFrameTarget.sightKey&&typeof cityTour!=='undefined'&&cityTour?.beam)cityTour.beam.show=true;
+  mapFrameTarget=null;document.body.classList.remove('country-framed','sight-framed');
+  if(typeof borderQueryTime!=='undefined')borderQueryTime=-Infinity;
+  delete $('place').dataset.view;
+}
+function flyToFrame(frame,countryView){
+  if(!frame)return false;
+  const frustum=viewer.camera.frustum;
+  const altitude=DroneFrame.height(frame,frustum.aspectRatio,frustum.fov);
+  return flyTo({lon:frame[0],lat:frame[1],h:Math.min(2950000,Math.max(4000,altitude/1.12)),
+    heading:0,look:-1.55,mapFrame:frame,countryView});
+}
+function flyCountryView(iso){
+  const r=lazyCountries.get(iso);if(!r)return;
+  lazyPinned=iso;
+  if(r.frame)return flyToFrame(r.frame,COUNTRY[iso]||r.name);
+  if(r.center)return flyTo({lon:r.center[0],lat:r.center[1],h:200000,look:-1.55});
+}
+function flyAreaView(kind,key,c){
+  const feature=kind==='gov'?regionByKey.get(key):CITY.find(f=>(f.properties.key||f.properties.region+'~'+f.properties.en)===key);
+  if(feature?.geometry){
+    const frame=DroneFrame.frame([feature]);
+    if(frame)return flyToFrame(frame);
+  }
+  return flyTo({lon:c[0],lat:c[1],h:kind==='gov'?45000:tourHeight(...c)+3000,look:-1.38});
+}
 const cameraNames = ['ورا الدرون','خريطة من فوق','من عين الدرون'];
 function cycleCamera() {
+  clearMapFrame();
   cameraMode = (cameraMode + 1) % cameraNames.length;
   cameraButton.title = 'المنظور: ' + cameraNames[cameraMode] + ' — C';
 }
@@ -29,6 +71,7 @@ $('legend').append(document.createElement('br'),'؟ مساعدة · بحث لل�
 $('c').addEventListener('wheel', e => {
   if (document.hidden || panelOpen()) return;
   e.preventDefault();
+  clearMapFrame();
   if (cameraMode === 2) return;
   const delta = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 300 : 1);
   prefs.cameraDistance = Math.max(.25, Math.min(4, prefs.cameraDistance * Math.exp(Math.max(-.5,Math.min(.5,delta*.001)))));
@@ -47,7 +90,7 @@ $('help-panel').append(mapHelp);
 $('coordinates').addEventListener('click',e => e.target.select());
 function bindRegionHover(el,region) {
   let timer = 0, hovered = null;
-  const restore = () => { clearVisibleTimeout(timer); if(hovered)for (const e of hovered.borders || []) { if(e.wall)e.wall.material=hovered.color.withAlpha(.32);else if(e.polyline){e.polyline.material = hovered.color;e.polyline.width = 3.5;} } hovered=null; };
+  const restore = () => { clearVisibleTimeout(timer); if(hovered)for (const e of hovered.borders || []) { if(e.wall)e.wall.material=regionLineColor(hovered.properties.key,.24).withAlpha(.28);else if(e.polyline){e.polyline.material = hovered.color;e.polyline.width = 3.5;} } hovered=null; };
   el.addEventListener('pointerenter',e => {
     if (e.pointerType !== 'mouse' || document.hidden) return;
     restore();
@@ -60,18 +103,23 @@ function bindRegionHover(el,region) {
   return restore;
 }
 function updateCamera(pos, agl, dt) {
+  if(mapFrameTarget&&!flight&&(Math.abs(st.h-mapFrameTarget.h)>5||Math.abs(st.lon-mapFrameTarget.lon)>.0001||
+    Math.abs(st.lat-mapFrameTarget.lat)>.0001||Math.abs(st.heading-mapFrameTarget.heading)>.0001||Math.abs(st.look-mapFrameTarget.look)>.0001))clearMapFrame();
   if (flight || panelOpen()) overviewRemaining = 0;
   const overview = overviewRemaining > 0;
   overviewRemaining = Math.max(0,overviewRemaining-dt);
   const base = 16 + agl * .12;
-  const targetRange = overview ? Math.max(overviewRange,Math.min(600000,(16+agl*.12)*8)) : cameraMode === 2 ? .01 : Math.max(4,Math.min(600000,
-    (cameraMode === 1 ? Math.max(800,base*3) : base)*prefs.cameraDistance));
-  const targetPitch = overview || cameraMode === 1 ? -Math.PI/2 : st.look;
+  const frame=mapFrameTarget?.mapFrame;
+  const sight=mapFrameTarget?.sightKey;
+  const framedRange=frame?Math.max(4,DroneFrame.height(frame,viewer.camera.frustum.aspectRatio,viewer.camera.frustum.fov)-st.h):0;
+  const targetRange = framedRange || (overview ? Math.max(overviewRange,Math.min(600000,(16+agl*.12)*8)) : sight || cameraMode === 2 ? .01 : Math.max(4,Math.min(600000,
+    (cameraMode === 1 ? Math.max(800,base*3) : base)*prefs.cameraDistance)));
+  const targetPitch = frame || overview || sight&&mapFrameTarget.above || !sight&&cameraMode === 1 ? -Math.PI/2 : st.look;
   cameraRange = cameraRange === null ? targetRange : ease(cameraRange,targetRange,6,dt);
   cameraPitch = ease(cameraPitch,targetPitch,6,dt);
-  if (drone) drone.show = (overview || cameraMode !== 2) && !OPT.has('nodrone');
+  if (drone) drone.show = !frame && !sight && (overview || cameraMode !== 2) && !OPT.has('nodrone');
   scratch.camera.heading = st.heading; scratch.camera.pitch = cameraPitch; scratch.camera.range = cameraRange;
-  if (!overview && cameraMode === 2 && cameraRange < .05) {
+  if (!overview && (sight || cameraMode === 2) && cameraRange < .05) {
     scratch.view.destination=pos;scratch.view.orientation.heading=st.heading;scratch.view.orientation.pitch=cameraPitch;
     viewer.camera.setView(scratch.view);
   } else {

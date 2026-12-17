@@ -66,13 +66,13 @@ function updateMission(dt) {
 }
 // Teleporting cancels the timed attempt; ordinary flight remains unchanged.
 const missionFlyTo = flyTo;
-flyTo = function(target) { if (missionEnabled) missionButton.onclick(); missionFlyTo(target); };
+flyTo = function(target) { if (missionEnabled) missionButton.onclick(); return missionFlyTo(target); };
 const missionHelp = document.createElement('p');
-missionHelp.textContent = 'زر «مهمة»: طير لمحافظة أو مدينة عشوائية. السهم بالنسبة لاتجاهك والمسافة لنقطة الهدف؛ الوصول ضمن الحدود بيكفّي. الوقت بيوقف لما تخفي التبويب. التنقّل أو الرجعة للبداية بيلغوا المهمة. صوت المراوح اختياري من الإعدادات، والتسريع بيوسّع مجال الرؤية شوي.';
+missionHelp.textContent = 'زر «مهمة»: طير لمحافظة أو مدينة عشوائية. السهم بالنسبة لاتجاهك والمسافة لنقطة الهدف؛ الوصول ضمن الحدود بيكفّي. الوقت بيوقف لما تخفي التبويب. التنقّل أو الرجعة للبداية بيلغوا المهمة. صوت الحركة والشخصية اختياري من الإعدادات، والتسريع بيوسّع مجال الرؤية شوي.';
 $('help-panel').append(missionHelp);
 $('legend').append(document.createElement('br'),'مهمة: هدف طيران وسهم باتجاهه');
 const soundLabel = document.createElement('label'), soundInput = document.createElement('input'), soundStatus = document.createElement('small');
-soundInput.type = 'checkbox'; soundLabel.append(soundInput,' صوت المراوح');
+soundInput.type = 'checkbox'; soundLabel.append(soundInput,' صوت الحركة والشخصية');
 $('settings-panel').append(soundLabel,soundStatus);
 let hum = null, soundOn = false;
 async function enableHum() {
@@ -112,7 +112,9 @@ function updateGameFeel(dt,agl,boosting) {
   if (Number.isFinite(baseFlightFov) && Number.isFinite(frustum.fov)) frustum.fov = prefs.reduceMotion ? baseFlightFov : ease(frustum.fov,baseFlightFov+(boosting ? .07 : 0),4,dt);
   if ((audioTime += dt) >= .1) {
     audioTime = 0;
-    if (hum && soundOn && hum.ctx.state === 'running') {
+    // A flying character other than the drone plays its own movement sound (flyers.js).
+    if (hum && soundOn && hum.ctx.state === 'running' && typeof flyerOwnsSound === 'function' && flyerOwnsSound()) hum.gain.gain.setTargetAtTime(0,hum.ctx.currentTime,.1);
+    else if (hum && soundOn && hum.ctx.state === 'running') {
       hum.oscillator.frequency.setTargetAtTime(85+65*Math.min(1,Math.hypot(vel.f,vel.s,vel.u)/2500),hum.ctx.currentTime,.15);
       hum.gain.gain.setTargetAtTime(.025,hum.ctx.currentTime,.15);
     }

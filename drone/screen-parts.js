@@ -17,7 +17,7 @@ if(DEVICE!=='desktop'){
  if(!standalone){
   const fb=document.createElement('button');fb.dataset.part='t-full';fb.title='شاشة كاملة';
   const isFull=()=>!!(document.fullscreenElement||document.webkitFullscreenElement);
-  const label=()=>{fb.textContent=isFull()?'⛶ اطلع من الشاشة الكاملة':'⛶ شاشة كاملة';};label();
+  const label=()=>{fb.title=isFull()?'اطلع من الشاشة الكاملة':'شاشة كاملة';fb.textContent=fb.title;};label();
   const hint=()=>{
    const back=document.createElement('div');back.className='ask-back';
    const box=document.createElement('div');box.className='ask-box box';
@@ -52,6 +52,7 @@ const SCREEN_PARTS=[
  // [key, selector, Arabic label, group]
  ['t-full','#tools [data-part="t-full"]','شاشة كاملة','buttons'],
  ['t-search','#tools [data-part="t-search"]','بحث','buttons'],
+ ['t-flyer','#tools [data-part="t-flyer"]','الشخصية','buttons'],
  ['t-tour','#tools [data-part="t-tour"]','جولة بدولة','buttons'],
  ['t-camera','#tools [data-part="t-camera"]','المنظور (الكاميرا)','buttons'],
  ['t-pins','#tools [data-part="t-pins"]','أماكني','buttons'],
@@ -68,7 +69,7 @@ const SCREEN_PARTS=[
  ['visits','#visits','زياراتك','boxes'],
  ['credits','#credits','المصادر','boxes'],
 ];
-const touchStart={'t-full':1,'t-search':1,'t-tour':1,'t-pins':1,mapkey:1};
+const touchStart={'t-full':1,'t-search':1,'t-flyer':1,'t-tour':1,'t-pins':1,mapkey:1};
 const SCREEN_DEFAULTS={phone:touchStart,tablet:touchStart,desktop:Object.fromEntries(SCREEN_PARTS.map(([k])=>[k,1]))};
 const SCREEN_KEY='drone-screen4-'+DEVICE;   // bumped when the starting set changes (4: 11 Dec, with the full-screen button)
 const screenParts=(()=>{
@@ -114,6 +115,36 @@ setTimeout(placeDock,1500);
   row.append(input,' '+label);return row;
  };
  const sub=text=>{const h=document.createElement('h4');h.textContent=text;return h;};
+ const viewBox=section('الجودة والألوان');
+ viewBox.id='view-quality';
+ const viewKey='drone-view-'+DEVICE;
+ const savedView=(()=>{try{return JSON.parse(localStorage.getItem(viewKey))||{};}catch(_){return {};}})();
+ const profiles={light:'أخفّ',auto:'تلقائية',detail:'تفاصيل أعلى'},tones={natural:'طبيعية',clear:'أوضح',warm:'دافئة'};
+ const note=document.createElement('p');note.className='set-note';note.setAttribute('role','status');
+ const groupsOfChoices=[];
+ function choices(key,title,values){
+  const row=document.createElement('div');row.className='view-options';
+  row.setAttribute('role','group');row.setAttribute('aria-label',title);
+  for(const [value,text] of Object.entries(values)){
+   const b=document.createElement('button');b.type='button';b.dataset.value=value;b.textContent=text;
+   b.onclick=()=>setView(key==='profile'?value:quality.profile,key==='tone'?value:quality.tone,true);
+   row.append(b);groupsOfChoices.push({b,value,key});
+  }
+  viewBox.append(sub(title),row);
+ }
+ function setView(profile,tone,save){
+  applyViewPreferences(profile,tone,save&&quality.profile!==profile);
+  for(const {b,value,key} of groupsOfChoices)b.setAttribute('aria-pressed',String(quality[key]===value));
+  const info=quality.profile==='light'?'دقّة أخفّ لتخفيف الضغط على الجهاز.':
+   quality.profile==='detail'?'تفاصيل أكتر لما تقرّب وتبطّئ. هالخيار ممكن يستهلك إنترنت أكتر.':
+   'الدقّة بتتغيّر تلقائياً حسب سلاسة الطيران.';
+  note.textContent=lowMemory&&quality.profile==='detail'?'توفير الذاكرة شغّال بعد آخر توقّف. رح تضلّ الدقّة محدودة على هالجهاز.':
+    info+' '+(quality.profile==='auto'?'':'إذا خفّت السرعة، اللعبة بتخفّف التفاصيل لحالها.');
+  if(save)try{localStorage.setItem(viewKey,JSON.stringify({profile:quality.profile,tone:quality.tone}));}catch(_){}
+ }
+ choices('profile','جودة المنظر',profiles);viewBox.append(note);
+ choices('tone','ألوان الخريطة',tones);
+ setView(savedView.profile,savedView.tone,false);
  // 1. screen
  const screenBox=section('شو يبيّن عالشاشة','لهالجهاز لحاله ('+devName+'). العصا والأسهم بيضلّوا ظاهرين دايماً، حتى مع «إخفاء كل شي».');
  screenBox.append(sub('الأزرار'));
@@ -143,7 +174,7 @@ setTimeout(placeDock,1500);
  // 7. countries list (kept for whoever still shows it) and anything left over
  const otherBox=section('غير هيك');
  const head=panel.querySelector('[data-close]');
- const groups=[screenBox,mapBox,miniBox,ctlBox,camBox,soundBox];
+ const groups=[viewBox,screenBox,mapBox,miniBox,ctlBox,camBox,soundBox];
  for(const el of [...panel.children])if(el!==head&&el.tagName!=='H2'&&!groups.includes(el)&&getComputedStyle(el).display!=='none'&&el.textContent.trim())otherBox.append(el);
  if(otherBox.children.length>1)groups.push(otherBox);
  // 8. map check (owner, 11 Dec: parts of the map did not load on the iPad): what this device reports, to send as a photo
@@ -170,6 +201,7 @@ setTimeout(placeDock,1500);
   return ['الجهاز: '+devName+' · شاشة '+screen.width+'×'+screen.height+' · كثافة '+devicePixelRatio,
    'كرت الشاشة: '+(dbg?gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL):gl?gl.getParameter(gl.RENDERER):'؟'),
    'دقة الرسم: '+(viewer.resolutionScale*(viewer.useBrowserRecommendedResolution?1:devicePixelRatio)).toFixed(2)+' بكسل لكل نقطة · مستوى الجودة '+quality.level+' · توفير الذاكرة '+(lowMemory?'شغّال':'مطفّى'),
+   'جودة المنظر '+profiles[quality.profile]+' · الألوان '+tones[quality.tone]+' · خطأ العرض '+(Number.isFinite(tiles?.maximumScreenSpaceError)?tiles.maximumScreenSpaceError.toFixed(1):'…'),
    'آخر ثانيتين: '+m.fps+' إطار بالثانية · وقت الإطار '+m.ms+' ملّي ثانية · أبطأ إطار '+m.worst+' ملّي ثانية',
    tiles?'الخريطة: ظاهر '+(s.selected??'؟')+' · عم يتحمّل '+(s.numberOfPendingRequests??'؟')+' · عم يتجهّز '+(s.numberOfTilesProcessing??'؟')+' · ذاكرة '+m.used+' من '+m.budget+' ميغا · كلّو تحمّل: '+(tiles.tilesLoaded?'إيه':'لأ'):'الخريطة: لسا ما بلّشت',
    'منظر ليلي: '+(prefs.nightMode?'إيه':'لأ')+' · تلوين المحافظات: '+(prefs.tint?'إيه':'لأ'),
@@ -179,7 +211,7 @@ setTimeout(placeDock,1500);
  copy.onclick=()=>{pre.textContent=report();navigator.clipboard?.writeText(pre.textContent).then(()=>{copy.textContent='انسخ ✓';setTimeout(()=>copy.textContent='انسخ التقرير',1500);}).catch(()=>{});};
  diagBox.append(meterRow,pre,copy);groups.push(diagBox);
  head.after(...groups);
- screenBox.open=true;
+ // Show the section names together so the device report stays reachable.
 }
 
 // --- no page zoom on touch screens (double tap / pinch got the iPad stuck zoomed in)

@@ -70,8 +70,8 @@ for (const k of Object.keys(prefs)) {
     try { localStorage.setItem('drone-prefs',JSON.stringify(prefs)); } catch (_) {}
   });
 }
-function labelEnabled(L) {
-  if(L.p.kind==='pin')return !prefs.hideAll;   // saved points: not tied to a ticked country
+function labelEnabled(L,camHigh=0) {
+  if(L.p.kind==='pin')return !prefs.hideAll&&(!L.sightKey||typeof mapFrameTarget==='undefined'||mapFrameTarget?.sightKey!==L.sightKey);
   if(prefs.hideAll||!countrySelected(L.iso||placeCountry(L.p)))return false;
   const k=L.p.kind;
   // Switched off with "−" (regions-runtime.js): its name goes too.
@@ -80,8 +80,14 @@ function labelEnabled(L) {
   // Only the lowest switched-on level is written on the map; the levels above it are in the side key (#map-key).
   // per-country governorates / cities choice (regions-runtime.js countryLayers)
   const li=L.iso||placeCountry(L.p),g=prefs.governorateLayer&&govOn(li),c=prefs.citiesLayer&&cityOn(li);
-  if(k==='country')return prefs.countryLayer&&!g&&!c;
-  if(k==='govname')return g&&!c;
+  if(k==='country'||k==='govname'){
+    const row=lazyCountries.get(li);
+    // A checked cities switch must not suppress all names if there are no
+    // points yet. At country altitude give province names first claim.
+    const citiesVisible=c&&!!(row?.cityCount||row?.pointCount)&&selectedCityReady.has(li);
+    if(k==='country')return prefs.countryLayer&&countryOn(li)&&!g&&!citiesVisible;
+    return g&&(!citiesVisible||camHigh>=80000);
+  }
   if(k==='city'||k==='town')return c;   // the cities switch shows their names too
   if(k==='airport'||k==='port'||k==='train')return prefs.transportNames;
   return prefs.officialNames;
@@ -90,21 +96,38 @@ function flyTo(target) {
   if (!target || !Number.isFinite(target.lon) || !Number.isFinite(target.lat) || !Number.isFinite(target.h) ||
       Math.abs(target.lon)>180 || Math.abs(target.lat)>90 || target.h<25 || target.h>3000000) return false;
   closePanels(); document.exitPointerLock?.(); resetInput();
+  if(typeof clearMapFrame==='function')clearMapFrame();
   const from = {...st}; from.heading = Math.atan2(Math.sin(st.heading),Math.cos(st.heading));
-  flight = { from, to: {...target, heading:Number.isFinite(target.heading)?target.heading:0, look:Number.isFinite(target.look)?target.look:-.32}, time:performance.now() };
+  const distance=typeof greatCircle==='function'?greatCircle([from.lon,from.lat],[target.lon,target.lat]).km:0;
+  // On intercity hops avoid streaming street-level scenery all along a
+  // fast transition. Keep short camera moves at their requested heights.
+  const arc=distance>20?Math.min(1800000,(distance-20)*240):0;
+  flight = { from, to: {...target, heading:Number.isFinite(target.heading)?target.heading:0, look:Number.isFinite(target.look)?target.look:-.32}, time:performance.now(),arc };
+  if(typeof prefs!=='undefined'&&prefs.reduceMotion&&distance>20)flight.duration=1;
   return true;
 }
 function advanceFlight(now) {
   if (!flight) return;
   if (!Number.isFinite(now)) return;
   const t = Math.max(0,Math.min(1,(now-flight.time)/(flight.duration || 1500))), a = t*t*(3-2*t);
-  st.lon=flight.from.lon+(flight.to.lon-flight.from.lon)*a;
+  const deltaLon=flight.to.lon-flight.from.lon;
+  st.lon=t===1?flight.to.lon:flight.from.lon+((deltaLon+540)%360-180)*a;
   st.lat=flight.from.lat+(flight.to.lat-flight.from.lat)*a;
-  st.h=flight.from.h+(flight.to.h-flight.from.h)*a;
-  st.heading=flight.from.heading+(flight.to.heading-flight.from.heading)*a;
+  st.h=Math.min(3000000,flight.from.h+(flight.to.h-flight.from.h)*a+(flight.arc||0)*4*a*(1-a));
+  const turn=flight.to.heading-flight.from.heading;
+  st.heading=t===1?flight.to.heading:flight.from.heading+Math.atan2(Math.sin(turn),Math.cos(turn))*a;
   st.look=flight.from.look+(flight.to.look-flight.from.look)*a;
   aim.heading = st.heading; aim.look = st.look;
-  if (t === 1) { flight = null; sampleT = 1; updatePlace(); }
+  if (t === 1) {
+    // The last terrain sample on a long hop belongs to another city. Do
+    // not let that city's hill lift the camera while the new tiles arrive.
+    if((flight.arc||flight.to.sightKey)&&typeof ground!=='undefined'){
+      ground=Number.isFinite(flight.to.groundHint)?flight.to.groundHint:0;
+      groundSampleTime=-Infinity;groundSampleValue=null;
+    }
+    if((flight.to.mapFrame||flight.to.sightKey)&&typeof setMapFrame==='function')setMapFrame(flight.to);
+    flight = null; sampleT = 1; updatePlace();
+  }
 }
 let mapProject = null, mapPixelsPerKm = 0;
 function initNavigation() {
@@ -130,6 +153,7 @@ function setMinimapCountry(iso) {
 const compassNames = ['ش','ق','ج','غ'];
 for (let deg=-360;deg<=720;deg+=30) {
   const mark = document.createElement('span'); mark.style.left = (deg*2)+'px';
+  if(deg%90!==0)mark.className='bearing-tick';
   mark.textContent = deg%90 === 0 ? compassNames[((deg/90)%4+4)%4] : '·'; $('compass-track').append(mark);
 }
 const shadowScratch = { ground:new Cesium.Cartographic(), pos:new Cesium.Cartesian3(), delta:new Cesium.Cartesian3(), screen:new Cesium.Cartesian2() };
@@ -138,7 +162,21 @@ function sampleGroundHeight(now){
   if(now-groundSampleTime>=200){
     groundSampleTime=now;
     const g=tiles && tiles.getHeight(Cesium.Cartographic.fromDegrees(st.lon,st.lat,0,shadowScratch.ground),scene);
-    groundSampleValue=Number.isFinite(g)&&g>-450&&g<2850?g:null;
+    groundSampleValue=Number.isFinite(g)&&g>-450&&g<9000?g:null;
+    // A single coarse tile can put the ocean hundreds of metres in the air.
+    // A locked camera can wait a second for repeatable surface readings.
+    if(typeof mapFrameTarget!=='undefined'&&mapFrameTarget?.sightKey){
+      const target=mapFrameTarget,previous=target.sample;
+      target.sample=groundSampleValue;
+      if(!Number.isFinite(previous)||Math.abs(g-previous)>45)target.sampleSince=now;
+      if(groundSampleValue!==null&&g>st.h-25){
+        if(now-target.sampleSince<1200)groundSampleValue=null;
+        else{
+          target.h=st.h=g+50;
+          if(target.distance)target.look=aim.look=st.look=-Math.atan2(st.h-target.groundHint,target.distance);
+        }
+      }
+    }
   }
   return groundSampleValue;
 }
@@ -160,7 +198,7 @@ function drawWorldMini(ctx){
   const scale=360/WORLD_MINI_SPAN,cos=Math.max(.2,Math.cos(st.lat*Math.PI/180));
   const m=new DOMMatrix([cos*scale,0,0,-scale,180-st.lon*cos*scale,180+st.lat*scale]);
   const land=new Path2D(),lines=new Path2D();land.addPath(w.land,m);lines.addPath(w.lines,m);
-  ctx.fillStyle='#2f5a45aa';ctx.fill(land,'evenodd');ctx.strokeStyle='#d8e6f0';ctx.lineWidth=1.5;ctx.stroke(lines);
+  ctx.fillStyle='#51675f';ctx.fill(land,'evenodd');ctx.strokeStyle='#e7dfcaad';ctx.lineWidth=1.9;ctx.stroke(lines);
 }
 let lastMiniView = null;
 // Read settings rather than layout (offsetParent forces a synchronous reflow
@@ -201,9 +239,9 @@ function drawMinimap(force) {
     y=180+mapFit*(dx*Math.sin(mapAngle)+dy*Math.cos(mapAngle));
     const outside = x<10 || x>350 || y<10 || y>350;
     x=Math.max(10,Math.min(350,x)); y=Math.max(10,Math.min(350,y));
-    ctx.save(); ctx.translate(x,y); ctx.rotate(st.heading+mapAngle); ctx.beginPath(); ctx.moveTo(0,-11); ctx.lineTo(8,9); ctx.lineTo(0,5); ctx.lineTo(-8,9); ctx.closePath(); ctx.fillStyle=outside?'#ffd54f':'white'; ctx.fill(); ctx.strokeStyle='#000';ctx.stroke();ctx.restore();
+    ctx.save(); ctx.translate(x,y); ctx.rotate(st.heading+mapAngle); ctx.beginPath(); ctx.moveTo(0,-17); ctx.lineTo(11,11); ctx.lineTo(0,6); ctx.lineTo(-11,11); ctx.closePath(); ctx.fillStyle=outside?'#ffad78':'#ffe1a6'; ctx.strokeStyle='#171917';ctx.lineWidth=4;ctx.stroke();ctx.fill();ctx.restore();
   }
-  ctx.fillStyle='white'; ctx.font='22px system-ui'; ctx.textAlign='center';
+  ctx.fillStyle='#f1ddb6'; ctx.font='500 22px Alexandria,system-ui'; ctx.textAlign='center';
   ctx.fillText('ش',180+155*Math.sin(mapAngle),180-155*Math.cos(mapAngle));
   if (prefs.mapScale && mapPixelsPerKm && !worldMode) {
     // Approximate scale at the projection's central latitude, in logical canvas pixels.
@@ -211,7 +249,7 @@ function drawMinimap(force) {
     const km=([5,2,1].find(n => n*power<=raw) || 1)*power, width=km*px;
     ctx.fillStyle='#101a26dd';ctx.fillRect(10,308,Math.max(150,width+20),44);
     ctx.strokeStyle='white';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(20,332);ctx.lineTo(20,340);ctx.lineTo(20+width,340);ctx.lineTo(20+width,332);ctx.stroke();
-    ctx.textAlign='left';ctx.font='20px system-ui';ctx.fillStyle='white';ctx.fillText(km.toLocaleString('ar')+' كم تقريباً',20,329);
+    ctx.textAlign='left';ctx.font='20px Alexandria,system-ui';ctx.fillStyle='#eee7d9';ctx.fillText(km.toLocaleString('ar')+' كم تقريباً',20,329);
   }
 }
 function updateNavigation(now) {
@@ -231,7 +269,7 @@ function updateNavigation(now) {
   const shadow = $('shadow');
   // Never project a guessed ground height: hide the shadow until a tile supplies it.
   const g = sampleGroundHeight(now);
-  if (!Number.isFinite(g) || g < -450 || g > 2850 || st.h-g >= 600 || st.h-g < 0 || flight) { shadow.style.display='none'; return; }
+  if (!Number.isFinite(g) || g < -450 || g > 9000 || st.h-g >= 600 || st.h-g < 0 || flight) { shadow.style.display='none'; return; }
   const pos = Cesium.Cartesian3.fromDegrees(st.lon,st.lat,g+.5,undefined,shadowScratch.pos);
   const delta = Cesium.Cartesian3.subtract(pos,viewer.camera.positionWC,shadowScratch.delta);
   const screen = Cesium.Cartesian3.dot(delta,viewer.camera.directionWC)>0 && toWin(scene,pos,shadowScratch.screen);

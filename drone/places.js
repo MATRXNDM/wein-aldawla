@@ -30,10 +30,13 @@ async function loadMapData() {
   tiles.cacheBytes = (phoneSize ? (lowMemory ? 128 : 192) : smallDevice ? (lowMemory ? 160 : 256) : 1024) * 1024 * 1024;
   tiles.maximumCacheOverflowBytes = (smallDevice ? 32 : 256) * 1024 * 1024;
   scene.primitives.add(tiles);
+  if (typeof addLocalModels === 'function') addLocalModels();   // our Blender areas (local-models.js)
   // Each failure is kept (without keys) for the «فحص الخريطة» section in the settings (screen-parts.js).
   window.mapFailures = [];
   tiles.tileFailed.addEventListener(e => {
-    mapFailures.push({time:new Date().toLocaleTimeString('ar'),msg:String(e?.message||e||'').slice(0,160),url:String(e?.url||'').replace(/[?#].*/,'').slice(-60)});
+    const msg=String(e?.message||'').replace(/https?:\/\/\S+|[?&#](?:key|token|session|access_token)=\S+|[a-z0-9._-]{40,}/gi,'…').slice(0,160);
+    let host='';try{host=new URL(e?.url).hostname;}catch(_){}
+    mapFailures.push({time:new Date().toLocaleTimeString('ar'),msg,url:host});
     if (mapFailures.length > 20) mapFailures.shift();
     showLoadFailure('في أجزاء من الخريطة ما تحمّلت؛ تأكّد من الاتصال وصلاحية المفتاح. رح نكمّل بالأجزاء المتاحة. (السبب بالإعدادات ← فحص الخريطة)');
     clearTimeout(window.mapFailureHide);   // a partial failure: the notice goes away by itself
@@ -54,19 +57,19 @@ async function loadMapData() {
 
 // Index once; location checks and white borders visit only the current governorate.
 const selectedPlaceData=new Map(),selectedCityLoads=new Map(),selectedCityReady=new Set();
+const cityLoadFailures=new Set(),cityOutlinesReady=new Set();
 let cityDataTail=Promise.resolve();
 async function loadSelectedPlaces(iso,signal){
  const row=lazyCountries.get(iso);if(!row?.placesFile||!countrySelected(iso))return;
+ if((row.pointLayer||iso==='USA')&&(!prefs.citiesLayer||!cityOn(iso)))return;
+ if(selectedPlaceData.get(iso)?.baseReady)return;
  const response=await fetch(row.placesFile,{signal});if(!response.ok)throw Error('Places unavailable');
  const data=await response.json();
  if(signal?.aborted||!countrySelected(iso))throw new DOMException('Cancelled','AbortError');
- selectedPlaceData.set(iso,data);
- const icons={airport:'✈',port:'⚓',train:'🚆'};
- await eachSlice(data.places.concat(data.transport),p=>{
-  if(!countrySelected(iso))return;
-  const name=sourcePlaceName(p);if(!name)return;
-  addPlaceLabel({iso,p,bg:p.kind==='city'&&p.region?cityNameBackground(p.region):undefined,text:(icons[p.kind]||'')+' '+name,className:'plabel '+(icons[p.kind]?'tp '+p.kind:'big'),pos:Cesium.Cartesian3.fromDegrees(p.c[0],p.c[1],700),max:50000});
- },signal);
+ await labelPoints(iso,data.places.concat(data.transport),signal);
+ const old=selectedPlaceData.get(iso);
+ if(old?.centresReady){data.places.push(...old.places);data.centresReady=true;}
+ data.baseReady=true;selectedPlaceData.set(iso,data);
  if(!OPT.has('noofficial'))await eachSlice(data.official,o=>{
   if(!countrySelected(iso))return;
   const col=Cesium.Color.fromCssColorString(o.kind==='embassy'?'#3d8bff':'#f2b233');
@@ -75,36 +78,77 @@ async function loadSelectedPlaces(iso,signal){
  },signal);
  await refreshSelectedSearch();
 }
+function labelPoints(iso,points,signal){
+ const icons={airport:'✈',port:'⚓',train:'🚆'};
+ return eachSlice(points,p=>{
+  if(!countrySelected(iso))return;
+  const name=sourcePlaceName(p);if(!name)return;
+  const icon=icons[p.kind];
+  addPlaceLabel({iso,p,bg:p.kind==='city'&&p.region?cityNameBackground(p.region):undefined,
+   text:icon?icon+' '+name:name,className:'plabel '+(icon?'tp '+p.kind:'big'),
+   pos:Cesium.Cartesian3.fromDegrees(p.c[0],p.c[1],700),max:50000});
+ },signal);
+}
+async function addCityCentres(iso,file,signal){
+ if(selectedPlaceData.get(iso)?.centresReady)return;
+ const response=await fetch(file,{signal});if(!response.ok)throw Error('City centres unavailable');
+ const {places}=await response.json();
+ if(signal.aborted||!countrySelected(iso))throw new DOMException('Cancelled','AbortError');
+ await labelPoints(iso,places,signal);
+ const data=selectedPlaceData.get(iso)||{places:[],transport:[],official:[]};
+ data.places.push(...places);data.centresReady=true;
+ selectedPlaceData.set(iso,data);
+}
 async function loadSelectedCities(iso,signal){
  if(!countrySelected(iso)||!prefs.citiesLayer||!cityOn(iso)||selectedCityReady.has(iso))return;
  if(selectedCityLoads.has(iso))return selectedCityLoads.get(iso).promise;
  const controller=new AbortController(),abort=()=>controller.abort();signal?.addEventListener('abort',abort,{once:true});
  const promise=cityDataTail.catch(()=>{}).then(async()=>{
+  const row=lazyCountries.get(iso);
+  cityLoadFailures.delete(iso);
+  let failed=null;
+  const attempt=async fn=>{
+   try{await fn();}catch(err){
+    if(err.name==='AbortError'||controller.signal.aborted)throw err;
+    failed=err;
+   }
+  };
+  if(row?.placesFile)await attempt(()=>loadSelectedPlaces(iso,controller.signal));
+  if(row?.extraPlacesFile)await attempt(()=>addCityCentres(iso,row.extraPlacesFile,controller.signal));
+  if(row?.cityFiles?.length&&!cityOutlinesReady.has(iso))await attempt(()=>addCityOutlines(iso,row,controller.signal));
+  if(!countrySelected(iso)||controller.signal.aborted)throw new DOMException('Cancelled','AbortError');
+  if(row?.extraPlacesFile||row?.cityFiles?.length)await refreshSelectedSearch();
+  labelScan=borderQueryTime=-Infinity;
+  if(failed){cityLoadFailures.add(iso);throw failed;}
+  selectedCityReady.add(iso);
+ });
+ cityDataTail=promise;
+ selectedCityLoads.set(iso,{controller,promise});
+ try{return await promise;}finally{signal?.removeEventListener('abort',abort);selectedCityLoads.delete(iso);}
+}
+async function addCityOutlines(iso,row,signal){
   const features=[];
-  for(const url of lazyCountries.get(iso)?.cityFiles||[]){
-   if(!countrySelected(iso)||controller.signal.aborted)throw new DOMException('Cancelled','AbortError');
-   const response=await fetch(url,{signal:controller.signal});if(!response.ok)throw Error('Cities unavailable');
+  for(const url of row.cityFiles){
+   if(!countrySelected(iso)||signal.aborted)throw new DOMException('Cancelled','AbortError');
+   const response=await fetch(url,{signal});if(!response.ok)throw Error('Cities unavailable');
    features.push(...(await response.json()).features);await new Promise(resolve=>setTimeout(resolve,0));
   }
-  if(!countrySelected(iso)||controller.signal.aborted)throw new DOMException('Cancelled','AbortError');
+  if(!countrySelected(iso)||signal.aborted)throw new DOMException('Cancelled','AbortError');
   await workerGeometry('cities',{iso,features}).catch(()=>{});
   await eachSlice(features,f=>{
    if(!countrySelected(iso))return;
    f.bb=bboxOf(f.geometry);const p=f.properties,key=p.region;
    if(!citiesByRegion.has(key))citiesByRegion.set(key,[]);citiesByRegion.get(key).push(f);CITY.push(f);
    const name=sourcePlaceName(p);if(name)addPlaceLabel({iso,p:{...p,kind:'city'},text:name,className:'plabel big',bg:cityNameBackground(p.region||p.gov),pos:Cesium.Cartesian3.fromDegrees(...(p.anchor||p.c),700),max:50000});   // anchor: the town itself (make-city-anchors.mjs)
-  },controller.signal);
-  if(countrySelected(iso)){selectedCityReady.add(iso);cityLocationIndexes.clear();await refreshSelectedSearch();borderQueryTime=-Infinity;}
- });
- cityDataTail=promise;
- selectedCityLoads.set(iso,{controller,promise});
- try{return await promise;}finally{signal?.removeEventListener('abort',abort);selectedCityLoads.delete(iso);}
+  },signal);
+  if(countrySelected(iso)){cityOutlinesReady.add(iso);cityLocationIndexes.clear();}
 }
 async function refreshSelectedSearch(){
  const data=[...selectedPlaceData].filter(([iso])=>countrySelected(iso)).map(([,data])=>data);
  await initSearch(data.flatMap(d=>d.places),data.flatMap(d=>d.official),data.flatMap(d=>d.transport),true);
 }
 async function unloadSelectedPlaces(iso){
+ cityOutlinesReady.delete(iso);cityLoadFailures.delete(iso);
  selectedCityLoads.get(iso)?.controller.abort();selectedCityReady.delete(iso);selectedPlaceData.delete(iso);
  CITY=CITY.filter(f=>placeCountry(f.properties)!==iso);
  for(const key of citiesByRegion.keys())if(key.startsWith(iso+':')){citiesByRegion.delete(key);cityLocationIndexes.delete(key);}
@@ -169,7 +213,7 @@ function paintNear() {
 // so neighbouring governorates never share one (the 7-colour border palette repeats).
 const cityNameColors=new Map();
 // Twelve clearly different, equally strong colours that all carry white text.
-const CITY_NAME_PALETTE=['#c62828','#1565c0','#2e7d32','#6a1b9a','#e65100','#00838f','#ad1457','#5d4037','#283593','#827717','#37474f','#00695c'];
+const CITY_NAME_PALETTE=['#873f47','#295779','#296348','#674978','#8a4f27','#196471','#864364','#74503e','#424c83','#716027','#39566b','#22665b'];
 function cityNameBackground(key){
   if(!cityNameColors.has(key))cityNameColors.set(key,CITY_NAME_PALETTE[cityNameColors.size%CITY_NAME_PALETTE.length]);
   return cityNameColors.get(key);
@@ -198,12 +242,14 @@ let pendingPlaceKey=null,pendingPlaceSince=0;
 function applyPlace(reg,immediate=false) {
   if(reg&&!countrySelected(reg.properties.iso))reg=null;
   const p=[st.lon,st.lat];
-  const localCities = reg && prefs.citiesLayer ? citiesByRegion.get(reg.properties.key) || [] : [];
+  const localCities = reg && prefs.citiesLayer && (typeof cityOn!=='function'||cityOn(reg.properties.iso)) ? citiesByRegion.get(reg.properties.key) || [] : [];
   let city;
   if(typeof DroneGeo!=='undefined'){
-    let index=reg&&cityLocationIndexes.get(reg.properties.key);
-    if(!index){index=DroneGeo.index(localCities);if(reg)cityLocationIndexes.set(reg.properties.key,index);}
-    city=DroneGeo.locate(index,p);
+    if(localCities.length){
+      let index=cityLocationIndexes.get(reg.properties.key);
+      if(!index){index=DroneGeo.index(localCities);cityLocationIndexes.set(reg.properties.key,index);}
+      city=DroneGeo.locate(index,p);
+    }else city=null;
   }else city=localCities.find(f=>holds(f,p))||null;
   const key=(reg?.properties.key||'')+'|'+(city?.properties.key||city?.properties.en||'');
   const current=(here.reg?.properties.key||'')+'|'+(here.city?.properties.key||here.city?.properties.en||'');
@@ -228,9 +274,10 @@ function applyPlace(reg,immediate=false) {
   if (!changed) return;
   recordVisit(reg, city);
   const regName = reg ? (reg.properties.ar + (reg.properties.arMissing ? ' *' : '')) + " · " + COUNTRY[reg.properties.iso] : "";
-  const cityName = city ? (city.properties.ar || "الاسم العربي مو موجود") : "";
+  const cityName = city ? (city.properties.ar || city.properties.en || "") : "";
   const place = $("place"); place.textContent = cityName || (reg ? (reg.properties.ar + (reg.properties.arMissing ? ' *' : '')) : "برّا الحدود");
   if (reg) { const detail = document.createElement("small"); detail.textContent = cityName ? regName : COUNTRY[reg.properties.iso]; place.append(detail); }
+  if(typeof mapFrameTarget!=='undefined'&&mapFrameTarget?.countryView)return;
   if ((entered && reg) || (cityEntered && city)) {
     // Simultaneous arrivals keep both names and their own colours.
     const toast = $('toast'); toast.replaceChildren();

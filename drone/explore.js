@@ -21,7 +21,7 @@ function stopTour() {
   tourButton.textContent = 'جولة'; tourButton.setAttribute('aria-pressed','false');
 }
 const exploreFlyTo = flyTo;
-flyTo = function(target) { stopTour(); exploreFlyTo(target); };
+flyTo = function(target) { stopTour(); return exploreFlyTo(target); };
 function nextTourStop() {
   if (!tour || tour.index >= tour.stops.length) { stopTour(); return; }
   const upcoming=tour.stops[tour.index];

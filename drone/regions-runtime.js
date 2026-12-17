@@ -7,8 +7,9 @@ let borderDesired=new Map(),borderLive=new Map(),borderRetry=new Map();
 const borderStats={maxBatch:0,maxOps:0,samples:0,created:0};
 const sameRegionGroup=iso=>countrySelected(iso);
 function countryNear(bb,lon,lat){
- const y=Math.max(bb[1],Math.min(bb[3],lat)),x=Math.max(bb[0],Math.min(bb[2],lon));
- return Math.hypot((x-lon)*111.32*Math.cos(Math.max(Math.abs(lat),Math.abs(y))*Math.PI/180),(y-lat)*111.32)<=800;
+ const y=Math.max(bb[1],Math.min(bb[3],lat)),d=Math.abs((bb[0]+bb[2])/2-lon);
+ const dx=Math.max(0,Math.min(d,360-d)-(bb[2]-bb[0])/2);
+ return Math.hypot(dx*111.32*Math.cos(Math.max(Math.abs(lat),Math.abs(y))*Math.PI/180),(y-lat)*111.32)<=800;
 }
 function queueRegionGeometry(f){
  const iso=f.properties.iso;
@@ -34,10 +35,11 @@ function scheduleRegionWork(now,run){
 }
 // Governorates and cities the owner switched off with "−" (search panel / side key): no borders, no names.
 // A hidden governorate hides its cities too. Kept in this browser.
-let hiddenRegions=new Set();
+let hiddenRegions=new Set(),regionVisibilityVersion=0;
 try{const s=JSON.parse(localStorage.getItem('drone-hidden-regions')||'[]');if(Array.isArray(s))hiddenRegions=new Set(s.filter(x=>typeof x==='string'));}catch(_){}
 function regionHidden(key,region){return (key!=null&&hiddenRegions.has(key))||(region!=null&&hiddenRegions.has(region));}
 function setRegionsHidden(keys,hide){
+ regionVisibilityVersion++;
  for(const k of keys)if(hide)hiddenRegions.add(k);else hiddenRegions.delete(k);
  try{localStorage.setItem('drone-hidden-regions',JSON.stringify([...hiddenRegions]));}catch(_){}
  invalidateBorders();labelScan=-Infinity;
@@ -49,14 +51,15 @@ let countryLayers={};
 try{const s=JSON.parse(localStorage.getItem('drone-country-layers')||'{}');if(s&&typeof s==='object')countryLayers=s;}catch(_){}
 function govOn(iso){return countryLayers[iso]?.gov!==false;}
 function cityOn(iso){return countryLayers[iso]?.city!==false;}
-function setCountryLayers(iso,gov,city){
- countryLayers[iso]={gov:!!gov,city:!!city};
+function countryOn(iso){return countryLayers[iso]?.country!==false;}
+function setCountryLayers(iso,gov,city,country=countryOn(iso)){
+ countryLayers[iso]={gov:!!gov,city:!!city,country:!!country};
  try{localStorage.setItem('drone-country-layers',JSON.stringify(countryLayers));}catch(_){}
  invalidateBorders();labelScan=-Infinity;
  if(typeof activeLabels!=='undefined')for(const L of activeLabels)if(!labelEnabled(L))hideLabel(L);
 }
 function borderAllowed(s){return !prefs.hideAll&&countrySelected(s.iso)&&prefs[s.kind==='country'?'countryLayer':s.kind==='gov'?'governorateLayer':'citiesLayer']&&(s.kind!=='gov'||govOn(s.iso))&&(s.kind!=='city'||cityOn(s.iso))&&(s.kind!=='city'||s.region===here.reg?.properties.key)
- &&!(s.kind==='gov'&&regionHidden(s.key))&&!(s.kind==='city'&&regionHidden(s.key,s.region));}
+ &&(s.kind!=='country'||countryOn(s.iso))&&!(s.kind==='gov'&&regionHidden(s.key))&&!(s.kind==='city'&&regionHidden(s.key,s.region));}
 function invalidateBorders(){
  borderEpoch++;borderQueryTime=-Infinity;
  for(const job of borderLive.values())if(!borderAllowed(job)){job.entities[0].show=false;job.active=false;}
@@ -87,16 +90,24 @@ function borderDistance(s){
  const p=s.coords[3]||s.coords[0];let dx=p[0]-st.lon;if(dx>180)dx-=360;if(dx< -180)dx+=360;
  return Math.hypot(dx*111320*Math.cos(st.lat*Math.PI/180),(p[1]-st.lat)*111320);
 }
+function localMapFrame(){
+ if(typeof mapFrameTarget==='undefined'||!mapFrameTarget?.mapFrame||mapFrameTarget.h>200000)return null;
+ return mapFrameTarget;
+}
 async function requestBorders(now){
  if(borderQueryPending||now-borderQueryTime<1000||prefs.hideAll||!tiles)return;
  borderQueryTime=now;borderQueryPending=true;const epoch=borderEpoch;
- const countries=[...countryRegions.keys()].filter(countrySelected),radius=borderRadius();
+ const countries=[...countryRegions.keys()].filter(iso=>countrySelected(iso)&&(prefs.countryLayer&&countryOn(iso)||
+  prefs.governorateLayer&&govOn(iso)||prefs.citiesLayer&&cityOn(iso))),radius=borderRadius();
  try{
   if(!countries.length||(!prefs.countryLayer&&!prefs.governorateLayer&&!prefs.citiesLayer)){borderDesired.clear();return;}
-  const level=pickBorderLevel(radius);
+  const level=localMapFrame()?(borderLevel=3):pickBorderLevel(radius);
   // From high up the whole-country overview lines take over (updateOverview); walls seen from above have no width.
   if(level>=3){borderDesired.clear();return;}
-  const rows=await workerGeometry('borders',{countries,point:[st.lon,st.lat],radius,level,step:BORDER_STEPS[level],layers:{country:prefs.countryLayer,gov:prefs.governorateLayer,city:prefs.citiesLayer},region:here.reg?.properties.key});
+  const enabled=Object.fromEntries(countries.map(iso=>[iso,{country:countryOn(iso),gov:govOn(iso),city:cityOn(iso)}]));
+  const rows=await workerGeometry('borders',{countries,point:[st.lon,st.lat],radius,level,step:BORDER_STEPS[level],
+    layers:{country:prefs.countryLayer,gov:prefs.governorateLayer,city:prefs.citiesLayer},enabled,
+    hidden:[...hiddenRegions],region:here.reg?.properties.key});
   if(epoch!==borderEpoch||document.hidden)return;
   const next=new Map();
   // A 20% wider exit band keeps existing geometry steady at the distance boundary.
@@ -133,12 +144,12 @@ function createBorder(spec){
  const e=regionBorderPool.pop()||viewer.entities.add({show:false});
  // Every border is a vivid wall with a solid bright top edge, so crossing one near the ground is obvious.
  // Cities: lower cyan wall. Governorates: their own colour. Country: red (no yellow line).
- const c=spec.kind==='country'?(Cesium.Color.fromCssColorString?.(countryLineCss(spec.iso))||Cesium.Color.WHITE):spec.kind==='city'?regionLineColor(spec.region,.1):regionLineColor(spec.key,0);
+ const c=spec.kind==='country'?(Cesium.Color.fromCssColorString?.(countryLineCss(spec.iso))||Cesium.Color.WHITE):spec.kind==='city'?regionLineColor(spec.region,.58):regionLineColor(spec.key,.24);
  const top=H*(spec.kind==='city'?.5:1),deep=L<2?60:H*.4;
  for(const h of heights)flat.push(0,0,h);let k=0;for(const p of spec.coords){flat[k]=p[0];flat[k+1]=p[1];k+=3;}
- e.wall={positions:Cesium.Cartesian3.fromDegreesArrayHeights(flat),minimumHeights:heights.map(h=>h-deep),maximumHeights:heights.map(h=>h+top),material:c.withAlpha(spec.kind==='city'?.5:.65),outline:false,granularity:Math.PI};
+ e.wall={positions:Cesium.Cartesian3.fromDegreesArrayHeights(flat),minimumHeights:heights.map(h=>h-deep),maximumHeights:heights.map(h=>h+top),material:c.withAlpha(spec.kind==='city'?.19:.28),outline:false,granularity:Math.PI};
  for(let i=2;i<flat.length;i+=3)flat[i]+=top;
- e.polyline={positions:Cesium.Cartesian3.fromDegreesArrayHeights(flat),width:spec.kind==='city'?2.5:4,material:c.withAlpha(1),arcType:Cesium.ArcType.NONE,clampToGround:false};
+ e.polyline={positions:Cesium.Cartesian3.fromDegreesArrayHeights(flat),width:spec.kind==='city'?2:spec.kind==='gov'?2.6:3.5,material:c.withAlpha(.98),arcType:Cesium.ArcType.NONE,clampToGround:false};
  // Terrain occludes every wall and line; no depth-fail material or ground classification.
  e.show=true;const job={...spec,f,entities:[e],active:true,approx:approx&&L<2,midH:heights[half],built:performance.now()};if(f)f.borders.push(e);
  borderLive.set(spec.id,job);borderStats.created++;return job;
@@ -147,7 +158,7 @@ function createBorder(spec){
 // cities are drawn as screen-width lines at a fixed height, so they read from straight above at any altitude.
 const overview=new Map();
 // High-contrast on sand and sea alike: each line has a dark edge.
-const OVERVIEW_STYLE={country:{h:13000,w:6,pref:'countryLayer'},gov:{h:9500,w:5.5,pref:'governorateLayer'},city:{h:9200,w:2,pref:'citiesLayer'}};
+const OVERVIEW_STYLE={country:{h:13000,w:3.5},gov:{h:9500,w:2.5},city:{h:9200,w:1.55}};
 // One colour per governorate everywhere: its name card's bar, its cities' name chips, its border and its
 // cities' borders (lighter and thinner). Country outline stays red.
 function regionLineColor(key,light){
@@ -161,7 +172,7 @@ const overviewOrder=new Map();
 // Each ticked country gets its own strong colour: thick outline, its name tag, and the frame of its
 // governorates' name cards. On a border shared by two countries the later one is drawn thinner on top,
 // so both colours show as a stripe inside a stripe.
-const COUNTRY_LINE_PALETTE=['#ff1744','#00c853','#2962ff','#d500f9','#ff6d00','#00bfa5','#111111','#f50057'];
+const COUNTRY_LINE_PALETTE=['#f0c57c','#75d9bb','#80bef3','#c9a2e8','#ff9686','#8de1eb','#c0e588','#f19dc0'];
 const countryLineOrder=new Map();
 function countryLineIndex(iso){if(!countryLineOrder.has(iso))countryLineOrder.set(iso,countryLineOrder.size);return countryLineOrder.get(iso);}
 function countryLineCss(iso){return COUNTRY_LINE_PALETTE[countryLineIndex(iso)%COUNTRY_LINE_PALETTE.length];}
@@ -172,34 +183,70 @@ function overviewHeight(r){
  return OVERVIEW_STYLE.gov.h+(overviewOrder.get(r.key)%24)*120;
 }
 function overviewMaterial(r){
- if(r.kind==='city')return regionLineColor(r.key,.1);
+ if(r.kind==='city')return regionLineColor(r.region||r.key,.62);
  return new Cesium.PolylineOutlineMaterialProperty(r.kind==='country'
-  ?{color:Cesium.Color.fromCssColorString(countryLineCss(r.iso)),outlineWidth:1.5,outlineColor:Cesium.Color.BLACK.withAlpha(.85)}
-  :{color:regionLineColor(r.key,0),outlineWidth:1,outlineColor:Cesium.Color.WHITE.withAlpha(.75)});   // full dark shade, thin light edge
+  ?{color:Cesium.Color.fromCssColorString(countryLineCss(r.iso)),outlineWidth:1,outlineColor:Cesium.Color.BLACK.withAlpha(.78)}
+  :{color:regionLineColor(r.key,.32),outlineWidth:.85,outlineColor:Cesium.Color.BLACK.withAlpha(.72)});
+}
+// Straight 3D chords can disappear under the Earth on long straight borders.
+// Interpolate these in lon/lat to preserve parallels such as the 49th.
+function overviewPath(line,h){
+ const flat=[line[0],line[1],h];
+ for(let i=2;i<line.length;i+=2){
+  const x=line[i-2],y=line[i-1],dx=line[i]-x,dy=line[i+1]-y;
+  const steps=Math.ceil(Math.max(Math.abs(dx),Math.abs(dy))/1.4);
+  for(let j=1;j<steps;j++)flat.push(x+dx*j/steps,y+dy*j/steps,h);
+  flat.push(line[i],line[i+1],h);
+ }
+ return Cesium.Cartesian3.fromDegreesArrayHeights(flat);
+}
+function overviewVisible(e,mask){
+ return !!(mask&e.layerBit)&&!regionHidden(e.regionKey,e.parentRegion);
 }
 function dropOverview(iso){const o=overview.get(iso);if(!o)return;for(const e of o.entities)viewer.entities.remove(e);overview.delete(iso);}
 function updateOverview(){
- const active=!prefs.hideAll&&borderLevel>=3;
+ const frame=localMapFrame(),active=!prefs.hideAll&&(borderLevel>=3||!!frame);
+ const end=performance.now()+2;
  for(const iso of [...overview.keys()])if(!countrySelected(iso)||!countryRegions.has(iso))dropOverview(iso);
  for(const iso of countryRegions.keys()){
   if(!countrySelected(iso))continue;
-  const key=typeof selectedCityReady!=='undefined'&&selectedCityReady.has(iso)?'cities':'plain';
+  const mask=active?((prefs.countryLayer&&countryOn(iso)?1:0)|(prefs.governorateLayer&&govOn(iso)?2:0)|(prefs.citiesLayer&&cityOn(iso)?4:0)):0;
+  const key=typeof cityOutlinesReady!=='undefined'&&cityOutlinesReady.has(iso)?'cities':'plain';
   let o=overview.get(iso);
-  if(active&&(!o||(o.key!==key&&!o.pending))){
+  const elevation=frame&&Number.isFinite(ground)?Math.max(0,Math.round(ground/250)*250):0;
+  if(mask&&(!o||o.frame!==frame||(o.key!==key&&!o.pending)||frame&&!o.pending&&Math.abs(elevation-o.elevation)>450)){
    if(o)dropOverview(iso);
-   const fresh=o={key,entities:[],queue:[],pending:true};overview.set(iso,o);
-   workerGeometry('overview',{iso}).then(rows=>{fresh.pending=false;if(overview.get(iso)===fresh&&rows)fresh.queue=rows;}).catch(err=>{fresh.pending=false;console.warn('Overview:',err.message);});
+   const fresh=o={key,frame,elevation,entities:[],queue:[],deferred:[],pending:true};overview.set(iso,o);
+   const request=frame?{iso,point:[frame.lon,frame.lat],radius:Math.max(12000,frame.h*1.5)}:{iso};
+   workerGeometry('overview',request).then(rows=>{
+    fresh.pending=false;
+    if(overview.get(iso)===fresh&&rows)fresh.queue=rows.reverse();
+    else if(overview.get(iso)===fresh)fresh.retryAt=performance.now()+3000;
+   }).catch(err=>{fresh.pending=false;fresh.retryAt=performance.now()+3000;console.warn('Overview:',err.message);});
   }
   if(!o)continue;
-  const end=performance.now()+2;
-  while(active&&o.queue.length&&performance.now()<end){
-   const r=o.queue.pop();r.iso=iso;
-   const s=OVERVIEW_STYLE[r.kind],flat=[],h=overviewHeight(r),lineWidth=r.kind==='country'?[10,6.5,4][countryLineIndex(iso)%3]:s.w;
-   for(let i=0;i<r.line.length;i+=2)flat.push(r.line[i],r.line[i+1],h);
-   const e=viewer.entities.add({show:false,polyline:{positions:Cesium.Cartesian3.fromDegreesArrayHeights(flat),width:lineWidth,material:overviewMaterial(r),arcType:Cesium.ArcType.NONE}});
-   e.overviewKind=r.kind;e.regionKey=r.kind==='country'?null:r.key;o.entities.push(e);   // city lines carry their governorate's key
+  if(o.retryAt&&performance.now()>=o.retryAt){dropOverview(iso);continue;}
+  if(mask!==o.mask||regionVisibilityVersion!==o.revision){
+   if(mask&&o.deferred.length){o.queue.push(...o.deferred);o.deferred.length=0;}
+   for(const e of o.entities){
+    const show=overviewVisible(e,mask);
+    if(e.show!==show)e.show=show;
+   }
+   o.mask=mask;o.revision=regionVisibilityVersion;
   }
-  for(const e of o.entities){const show=active&&prefs[OVERVIEW_STYLE[e.overviewKind].pref]&&!regionHidden(e.regionKey);if(e.show!==show)e.show=show;}
+  while(mask&&o.queue.length&&performance.now()<end){
+   const r=o.queue.pop();r.iso=iso;
+   const bit=r.kind==='country'?1:r.kind==='gov'?2:4;
+   if(!(mask&bit)){o.deferred.push(r);continue;}
+   // A line 10 km up has visible parallax over a city. Keep the local
+   // lines just above the sampled surface, still occluded by distant hills.
+   const h=frame?o.elevation+310+overviewHeight(r)*.012:overviewHeight(r);
+   const e=viewer.entities.add({show:false,polyline:{positions:overviewPath(r.line,h),width:OVERVIEW_STYLE[r.kind].w+(frame&&r.kind==='city'?.65:0),
+     material:overviewMaterial(r),arcType:Cesium.ArcType.NONE}});
+   e.layerBit=bit;
+   e.overviewKind=r.kind;e.regionKey=r.kind==='country'?null:r.key;e.parentRegion=r.region;
+   e.show=overviewVisible(e,mask);o.entities.push(e);
+  }
  }
 }
 // One ground pick per pass: a border built on a guessed height is rebuilt when the real ground differs.

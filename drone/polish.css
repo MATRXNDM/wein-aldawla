@@ -65,7 +65,7 @@ body.photo-mode #photo-exit{display:block}
 #country-search-status:empty{display:none}
 #country-fly:disabled{opacity:.55;cursor:default}
 
-#visible-countries{display:grid;grid-template-columns:1fr 1fr;gap:5px;max-height:200px;overflow:auto}#visible-countries button{text-align:right}#visible-countries .country-ticked{color:#7dffa4;border-color:#45d977;background:#16422b}#visible-country-search{box-sizing:border-box;width:100%}#restore-overlays{position:fixed;left:8px;top:8px;z-index:100;opacity:.4;padding:4px 8px}.hide-all> :not(#c):not(#restore-overlays):not(#touch):not(script){display:none!important}.hide-all #c .cesium-viewer-bottom,.hide-all #c .cesium-viewer-toolbar{visibility:hidden!important}
+#visible-countries{display:grid;grid-template-columns:1fr 1fr;gap:5px;max-height:200px;overflow:auto}#visible-countries button{text-align:right}#visible-countries .country-ticked{color:#7dffa4;border-color:#45d977;background:#16422b}#visible-country-search{box-sizing:border-box;width:100%}#restore-overlays{position:fixed;left:8px;top:8px;z-index:100;opacity:.4;padding:4px 8px}.hide-all> :not(#c):not(#restore-overlays):not(#touch):not(script){display:none!important}.hide-all #c .cesium-viewer-toolbar{visibility:hidden!important}
 
 /* Desktop layout (18 Nov): one panel per place, no overlaps.
    Left, top to bottom: map key (#map-key) ... visits, F3 hint, minimap, sources button.
@@ -164,3 +164,7 @@ body.dev-phone input,body.dev-tablet input,body.dev-phone textarea,body.dev-tabl
 /* start screen on phones / tablets (screen-parts.js): its tap is what may go full screen */
 #start-cover{position:fixed;inset:0;z-index:100;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;border:0;border-radius:0;background:radial-gradient(circle at 50% 40%,#1d4a6e,#050b12 70%);color:#fff;font-family:inherit;cursor:pointer}
 #start-cover b{font-size:34px}#start-cover span{font-size:18px;opacity:.85;padding:10px 22px;border:1px solid #4cc3ff;border-radius:24px;background:#4cc3ff22}
+#settings-panel #flyer-picker .flyer-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-flow:row;gap:6px}
+#settings-panel #flyer-picker .flyer-options button{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:38px;padding:6px 4px;writing-mode:horizontal-tb}
+#flyer-picker .flyer-options button.loading{opacity:.6;cursor:progress}
+#settings-panel #flyer-picker .flyer-size{display:flex;align-items:center;gap:8px;margin:10px 3px}#settings-panel #flyer-picker .flyer-size input{flex:1}
