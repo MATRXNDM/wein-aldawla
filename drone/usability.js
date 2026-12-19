@@ -6,7 +6,7 @@ function openHelp() {
   togglePanel('help-panel');
   if (!$('help-panel').hidden) { prefs.helpSeen = true; saveFlightPrefs(); }
 }
-function showFirstHelp() { if (!prefs.helpSeen && !prefs.hideAll) openHelp(); }
+function showFirstHelp() { if (!prefs.helpSeen && !prefs.hideAll && !panelOpen()) openHelp(); }
 let cameraMode = 0, cameraRange = null, cameraPitch = st.look;
 // A country can be wider than the view at the drone's altitude ceiling.
 // Pull back only the camera for this framing. Keep the manual flying limits.

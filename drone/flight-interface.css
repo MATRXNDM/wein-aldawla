@@ -368,3 +368,58 @@ body #restore-overlays,#photo-exit{opacity:.9;background:var(--glass);border-col
  body #nav-dock{bottom:calc(37px + env(safe-area-inset-bottom))!important;max-width:calc(100vw - 306px);max-height:calc(100dvh - 145px)}
  #nav-dock .nav-box{flex-wrap:wrap;gap:4px}
 }
+
+/* Sound controls share the same spacing and gold accents as the camera controls. */
+body #settings-panel #flight-audio .mix-level,
+body #settings-panel #flyer-picker .flyer-size{display:flex;align-items:center;gap:12px;min-height:36px;margin:2px 5px 14px}
+#settings-panel #flight-audio .mix-level input,#settings-panel #flyer-picker .flyer-size input{min-width:0;flex:1;margin:0;height:34px;accent-color:var(--gold)}
+#settings-panel :is(.mix-level,.flyer-size) output{color:var(--gold);font-variant-numeric:tabular-nums;direction:ltr;min-width:3.5em;text-align:left}
+#settings-panel #flight-audio label:has(input[type=checkbox]){margin-bottom:0}
+#settings-panel #flight-audio label:has(input:not(:checked))+.mix-level{opacity:.65}
+#settings-panel .flyer-mix{width:calc(100% - 6px);margin:1px 3px 5px;padding:9px 12px;min-height:42px;border:1px solid var(--rule);background:var(--active);color:var(--gold);font-size:13px}
+#settings-panel #flight-audio small:empty{display:none}
+#settings-panel #flight-audio,#settings-panel #flyer-picker{scroll-margin-top:12px}
+
+/* A compact side sheet on wide screens and a bottom sheet in portrait.
+   Changing size never moves the camera or conceals the body pivot. */
+#settings-panel :is(.flyer-play,.flyer-back){display:none}
+body:has(#settings-panel[data-flyer-view]:not([hidden])):after{background:transparent}
+body #settings-panel[data-flyer-view]{
+  left:max(16px,env(safe-area-inset-left));right:auto;top:50%;bottom:auto;transform:translateY(-50%);
+  width:min(366px,36vw);padding:17px;margin:0;height:auto;
+  max-height:calc(100dvh - 30px);z-index:36;overflow-x:hidden;scrollbar-gutter:stable;
+}
+#settings-panel[data-flyer-view]>:not(h2,[data-close],#flyer-picker,#flight-audio),
+#settings-panel[data-flyer-view=pick] #flight-audio,#settings-panel[data-flyer-view=mix] #flyer-picker,
+#settings-panel[data-flyer-view] :is(#flyer-picker,#flight-audio)>summary,
+#settings-panel[data-flyer-view] #flyer-picker>.set-note{display:none}
+body #settings-panel[data-flyer-view] h2{font-size:17px;margin:0 4px 9px;line-height:36px}
+body #settings-panel[data-flyer-view] .set-group{padding-top:14px}
+body #settings-panel[data-flyer-view] #flyer-picker .flyer-size{margin:10px 4px 8px}
+body #settings-panel[data-flyer-view] .flyer-options{margin-bottom:0}
+body #settings-panel[data-flyer-view] .flyer-actions{display:flex;gap:8px}
+body #settings-panel[data-flyer-view] :is(.flyer-actions button,.flyer-back){display:block;min-height:41px;flex:1;margin:0;padding:8px 3px;font-size:13px}
+body #settings-panel[data-flyer-view] :is(.flyer-play,.flyer-back){background:var(--gold);color:#1c1e1c;font-weight:550}
+body #settings-panel[data-flyer-view] .flyer-back{width:100%}
+body #settings-panel[data-flyer-view] .view-options button[aria-pressed=true]{background:#d8b46a21;color:#f5dca3;border-color:#d8b46a99}
+#c:focus{outline:none}
+@media(max-width:780px) and (orientation:portrait){
+  body #settings-panel[data-flyer-view]{
+    top:auto;bottom:max(9px,env(safe-area-inset-bottom));left:50%;right:auto;transform:translateX(-50%);
+    max-height:40dvh;width:min(438px,calc(100vw - 20px));padding:11px 13px;scrollbar-gutter:auto;
+  }
+}
+@media(max-height:560px) and (orientation:landscape){
+  body #settings-panel[data-flyer-view]{
+    width:min(38vw,335px);left:max(7px,env(safe-area-inset-left));max-height:calc(100dvh - 16px);padding:10px;
+  }
+}
+@media(max-width:780px),(max-height:560px){
+  body #settings-panel[data-flyer-view] h2{margin-bottom:3px;font-size:15px}
+  body #settings-panel[data-flyer-view] .set-group{padding-top:7px}
+  body #settings-panel[data-flyer-view] #flyer-picker .flyer-options{gap:4px}
+  body #settings-panel[data-flyer-view] #flyer-picker .flyer-options button{min-height:35px;font-size:12px;padding:5px 2px}
+  body #settings-panel[data-flyer-view] #flyer-picker .flyer-size{margin:3px 4px}
+  body #settings-panel[data-flyer-view] .flyer-actions button{min-height:40px;font-size:12px}
+  body #settings-panel[data-flyer-view] button.close-circle{width:34px;height:34px;min-height:34px;min-width:34px;margin-bottom:3px}
+}

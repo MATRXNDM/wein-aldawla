@@ -15,13 +15,14 @@ let drone = null, props = [], spin = 0, hoverTime = 0, hoverAmount = 0;
 Cesium.Model.fromGltfAsync({ url: "model/scene.gltf", scale: 0.0035, minimumPixelSize: 90, maximumScale: 20000 })   // the file is ~800 units wide: about 3 m real size
   .then(async m => {
     await whenVisible();
+    if (drone) { m.destroy(); return; } // A quick picker selection already loaded.
     drone = scene.primitives.add(m); drone.show = !OPT.has("nodrone");
     // brighter light and soft reflections on the drone so its metal, plastic and details read well
     m.lightColor = new Cesium.Cartesian3(2.6, 2.6, 2.6);
     m.imageBasedLighting.imageBasedLightingFactor = new Cesium.Cartesian2(1.0, 1.0);
     m.imageBasedLighting.luminanceAtZenith = 0.9;
     m.shadows = Cesium.ShadowMode.DISABLED;
-    m.readyEvent.addEventListener(() => { props = [1, 2, 3, 4].map(i => m.getNode(`quadrocopter_propeller_${i}_object_Material_0`)).filter(Boolean); });
+    m.readyEvent.addEventListener(() => { if (drone !== m) return; props = [1, 2, 3, 4].map(i => m.getNode(`quadrocopter_propeller_${i}_object_Material_0`)).filter(Boolean); });
   }).catch(err => { console.warn("Drone model unavailable:",err); showLoadFailure("ما قدرنا نحمّل شكل الدرون؛ فيك تكمّل الطيران وتجرّب تحدّث الصفحة."); });
 
 let toastT = 0;
@@ -156,13 +157,17 @@ scene.preRender.addEventListener(() => {
   }
   // the drone model: placed and turned, propellers spinning
   const pos = dronePos();
+  // Use this frame’s camera and visibility for scaling, anchoring and attached jets.
+  updateCamera(pos, agl, dt);
+  updateRichVisuals(dt);
+
   hoverTime += dt;
   const idle = !flight && !fwd && !side && !up && Math.hypot(vel.f,vel.s,vel.u) < .5;
   hoverAmount = prefs.reduceMotion ? 0 : ease(hoverAmount, idle ? .18 : 0, 4, dt);
   if (drone) {
     const modelPos = Cesium.Cartesian3.fromDegrees(st.lon,st.lat,st.h + Math.sin(hoverTime*2.4)*hoverAmount,undefined,scratch.modelPosition);
     // Another flying character (flyers.js) places itself; the default drone keeps the code below.
-    if (typeof poseFlyer === "function" && poseFlyer(modelPos, roll + windX, pitchTilt + windY, dt, speed)) {}
+    if (typeof poseFlyer === "function" && poseFlyer(modelPos, roll + windX, pitchTilt + windY, dt, speed, climb, pos)) {}
     else {
     scratch.rotation.heading = st.heading + Math.PI / 2; scratch.rotation.pitch = roll + windX; scratch.rotation.roll = pitchTilt + windY;
     drone.modelMatrix = Cesium.Transforms.headingPitchRollToFixedFrame(modelPos, scratch.rotation, undefined, undefined, scratch.model);
@@ -172,8 +177,6 @@ scene.preRender.addEventListener(() => {
     Cesium.Matrix4.fromRotation(scratch.propRotation, scratch.propMatrix);
     for (const n of props) n.matrix = scratch.propMatrix;
   }
-  updateCamera(pos, agl, dt);
-  updateRichVisuals(dt);
   if ((placeT += dt) > 0.25) { placeT = 0; updatePlace(); }
   updateRegionDetail(agl);
   updateRegionVisibility(now);

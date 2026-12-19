@@ -68,15 +68,15 @@ function updateMission(dt) {
 const missionFlyTo = flyTo;
 flyTo = function(target) { if (missionEnabled) missionButton.onclick(); return missionFlyTo(target); };
 const missionHelp = document.createElement('p');
-missionHelp.textContent = 'زر «مهمة»: طير لمحافظة أو مدينة عشوائية. السهم بالنسبة لاتجاهك والمسافة لنقطة الهدف؛ الوصول ضمن الحدود بيكفّي. الوقت بيوقف لما تخفي التبويب. التنقّل أو الرجعة للبداية بيلغوا المهمة. صوت الحركة والشخصية اختياري من الإعدادات، والتسريع بيوسّع مجال الرؤية شوي.';
+missionHelp.textContent = 'زر «مهمة»: طير لمحافظة أو مدينة عشوائية. السهم بالنسبة لاتجاهك والمسافة لنقطة الهدف؛ الوصول ضمن الحدود بيكفّي. الوقت بيوقف لما تخفي التبويب. التنقّل أو الرجعة للبداية بيلغوا المهمة. بتتحكّم بالموسيقى والمؤثّرات من «الصوت» بالإعدادات، والتسريع بيوسّع مجال الرؤية شوي.';
 $('help-panel').append(missionHelp);
 $('legend').append(document.createElement('br'),'مهمة: هدف طيران وسهم باتجاهه');
 const soundLabel = document.createElement('label'), soundInput = document.createElement('input'), soundStatus = document.createElement('small');
 soundInput.type = 'checkbox'; soundLabel.append(soundInput,' صوت الحركة والشخصية');
 $('settings-panel').append(soundLabel,soundStatus);
-let hum = null, soundOn = false;
+let hum = null, soundOn = false, musicOn = false;
 async function enableHum() {
-  if (!soundOn || document.hidden) return;
+  if ((!soundOn && !musicOn) || document.hidden) return;
   try {
     if (!hum) {
       const Audio = window.AudioContext || window.webkitAudioContext;
@@ -85,19 +85,23 @@ async function enableHum() {
       gain.gain.value = 0; oscillator.type = 'sine'; oscillator.frequency.value = 85;
       oscillator.connect(gain); gain.connect(ctx.destination); oscillator.start();
       hum = {ctx,gain,oscillator};
+      if (typeof FlightAudio!=='undefined') FlightAudio.attach(hum);
     }
     await hum.ctx.resume();
-    if (!soundOn || document.hidden) await hum.ctx.suspend();
-  } catch (_) { soundOn = false; soundInput.checked = false; soundStatus.textContent = 'الصوت مو متاح هلّق؛ جرّب تشغّله من جديد.'; }
+    if ((!soundOn && !musicOn) || document.hidden) await hum.ctx.suspend();
+  } catch (_) { soundStatus.textContent = 'ما اشتغل الصوت هلق. جرّب شغّله من جديد.'; }
 }
 soundInput.addEventListener('change',() => {
   soundOn = soundInput.checked; soundStatus.textContent = '';
+  if (typeof FlightAudio!=='undefined') { FlightAudio.apply(); return; }
   if (soundOn) enableHum(); else if (hum) { hum.gain.gain.value = 0; hum.ctx.suspend().catch(()=>{}); }
 });
 document.addEventListener('visibilitychange',() => {
   if (!document.hidden) missionLast = performance.now();
-  if (document.hidden && hum) { hum.gain.gain.value = 0; hum.ctx.suspend().catch(()=>{}); }
-  else if (soundOn) enableHum();
+  if (document.hidden && hum) {
+    if (typeof FlightAudio!=='undefined') FlightAudio.stop();
+    hum.gain.gain.value = 0; hum.ctx.suspend().catch(()=>{});
+  } else if (hum && (soundOn || musicOn)) enableHum();
 });
 let windX = 0, windY = 0, windTargetX = 0, windTargetY = 0, windTime = 0, audioTime = 0;
 const baseFlightFov = viewer.camera.frustum.fov;
@@ -112,6 +116,10 @@ function updateGameFeel(dt,agl,boosting) {
   if (Number.isFinite(baseFlightFov) && Number.isFinite(frustum.fov)) frustum.fov = prefs.reduceMotion ? baseFlightFov : ease(frustum.fov,baseFlightFov+(boosting ? .07 : 0),4,dt);
   if ((audioTime += dt) >= .1) {
     audioTime = 0;
+    if (hum && typeof FlightAudio!=='undefined') {
+      const speed = typeof flightRig!=='undefined' && flightRig ? flightRig.state.power : Math.min(1,Math.hypot(vel.f,vel.s,vel.u)/2500);
+      FlightAudio.tick(speed);
+    }
     // A flying character other than the drone plays its own movement sound (flyers.js).
     if (hum && soundOn && hum.ctx.state === 'running' && typeof flyerOwnsSound === 'function' && flyerOwnsSound()) hum.gain.gain.setTargetAtTime(0,hum.ctx.currentTime,.1);
     else if (hum && soundOn && hum.ctx.state === 'running') {
