@@ -156,8 +156,10 @@ scene.preRender.addEventListener(() => {
   const speed = 2 * Math.min(15000, 40 + agl * 0.55) * prefs.speed; // Double the entire base curve, including its high-altitude cap.
   const climb = Math.max(60, agl * 0.9) * prefs.speed;
   const rigged=typeof flightRig!=='undefined' && !!flightRig;
+  // Every flying character (not the drones, which can slide sideways) turns its body on A/D.
+  const turner=rigged || (typeof flyerCur!=='undefined' && flyerCur && flyerCur.move!=='rotor');
   vel.f = ease(vel.f, fwd * speed, 3, dt);
-  if (rigged) {
+  if (turner) {
     // Flying characters turn like a bird or plane: A/D bank and swing the heading
     // (the body and wings follow the turn rate in flyer-motion.js) instead of sliding sideways.
     const steer = Math.max(-1, Math.min(1, side)), target = steer * (fwd > 0 ? .85 : .6);
