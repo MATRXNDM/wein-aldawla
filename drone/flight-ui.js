@@ -1,4 +1,4 @@
-﻿// UI state is bounded; map redraws and the single shadow update run at most 5 Hz.
+// UI state is bounded; map redraws and the single shadow update run at most 5 Hz.
 const motionPreference = matchMedia("(prefers-reduced-motion: reduce)");
 const prefs = { invertMouseY: false, labelSize: "normal", reduceMotion: motionPreference.matches, sensitivity: 1, speed: 1, cityNames: true, officialNames: true, transportNames: true, tint: true, helpSeen: false, nightMode: false, mapScale: false, mapRotate: false, cameraDistance: 1 };
 try {
@@ -158,11 +158,23 @@ for (let deg=-360;deg<=720;deg+=30) {
 }
 const shadowScratch = { ground:new Cesium.Cartographic(), pos:new Cesium.Cartesian3(), delta:new Cesium.Cartesian3(), screen:new Cesium.Cartesian2() };
 let groundSampleTime=-Infinity, groundSampleValue=null;
+let launchSurface={lon:st.lon,lat:st.lat};
 function sampleGroundHeight(now){
   if(now-groundSampleTime>=200){
     groundSampleTime=now;
     const g=tiles && tiles.getHeight(Cesium.Cartographic.fromDegrees(st.lon,st.lat,0,shadowScratch.ground),scene);
     groundSampleValue=Number.isFinite(g)&&g>-450&&g<9000?g:null;
+    // An unfinished parent tile can briefly report a surface several kilometres
+    // above the launch point. Once pushed up, the pilot would never descend.
+    // Keep the known launch floor only until detail arrives or we leave the area.
+    if(launchSurface){
+      if(Math.abs(st.lon-launchSurface.lon)>.012 || Math.abs(st.lat-launchSurface.lat)>.012 ||
+          (typeof mapFrameTarget!=='undefined' && mapFrameTarget?.sightKey)) launchSurface=null;
+      else if(groundSampleValue!==null){
+        if(tiles.tilesLoaded!==false) launchSurface=null;
+        else if(g>ground+300 && g>st.h-25) groundSampleValue=null;
+      }
+    }
     // A single coarse tile can put the ocean hundreds of metres in the air.
     // A locked camera can wait a second for repeatable surface readings.
     if(typeof mapFrameTarget!=='undefined'&&mapFrameTarget?.sightKey){

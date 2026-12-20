@@ -32,7 +32,7 @@ const toWin = (Cesium.SceneTransforms.worldToWindowCoordinates || Cesium.SceneTr
 const keys = new Set();
 // Each physical key or touch control owns its tap history and held boost.
 const lastTap = new Map(), boost = new Map();
-const movementKeys = new Set(['KeyW','KeyS','KeyA','KeyD','Space','ShiftLeft','ShiftRight']);
+const movementKeys = new Set(['KeyW','KeyS','KeyA','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','ShiftLeft','ShiftRight']);
 function pressMovement(code) {
   if (typeof cancelCruise === "function") { cancelCruise(); altitudeTarget = null; }
   if (keys.has(code)) return;
@@ -47,6 +47,11 @@ function releaseMovement(code, cancelled = false) {
   syncBoostBadge();
 }
 function movementAmount(code, superMultiplier) { return keys.has(code) ? (boost.get(code) === 3 ? superMultiplier : boost.has(code) ? 2 : 1) : 0; }
+// Each binding can be held and boosted independently. Pressing both for the
+// same direction must not double speed, and releasing one leaves the other held.
+function horizontalAmount(letter,arrow) {
+  return Math.max(movementAmount(letter,6),movementAmount(arrow,6));
+}
 function syncBoostBadge() {
   const badge = $('boost-badge');
   badge.hidden = boost.size === 0;
@@ -63,20 +68,40 @@ addEventListener("keydown", e => {
   if (!e.repeat && shortcuts[e.code]) { e.preventDefault(); shortcuts[e.code](); return; }
   if (e.target.closest?.('#reg-card')) return;
   if (panelOpen() || flight) return;
-  if (!movementKeys.has(e.code)) return;
+  if (!movementKeys.has(e.code) || e.altKey || e.ctrlKey || e.metaKey || e.target.isContentEditable) return;
   e.preventDefault();
   if (!e.repeat) pressMovement(e.code);
 });
 addEventListener("keyup", e => releaseMovement(e.code));
 addEventListener("blur", resetInput); // Clear held controls and tap history outside the window.
 $("c").addEventListener("click", () => { if (coarse || panelOpen() || flight) return; try { document.body.requestPointerLock?.()?.catch?.(() => {}); } catch (e) {} });
-// the mouse sets targets; the drone and camera ease towards them every frame, so turning is smooth
+// Smooth only the rigged pilots. Keep the original free-look for the other models.
 const aim = { heading: st.heading, look: st.look };
+let pendingTurn=0, pendingLook=0;
+function resetFlightLook() {pendingTurn=pendingLook=0;}
+document.addEventListener('pointerlockchange',resetFlightLook);
+addEventListener('blur',resetFlightLook);
+function adjustFlightLook(dx,dy) {
+  st.heading+=dx; aim.heading=st.heading;
+  aim.look=st.look=Math.max(-1.55,Math.min(-.05,st.look+dy));
+}
+function advanceFlightLook(dt) {
+  if(!pendingTurn&&!pendingLook) return;
+  if(document.pointerLockElement!==document.body || flight || panelOpen() || document.hidden) {
+    resetFlightLook(); return;
+  }
+  // Integrate all events once per frame; retain the remaining angle, never the pointer velocity.
+  const t=-Math.expm1(-26*dt);
+  const turn=Math.abs(pendingTurn)<.0001?pendingTurn:pendingTurn*t;
+  const look=Math.abs(pendingLook)<.0001?pendingLook:pendingLook*t;
+  adjustFlightLook(turn,look);
+  pendingTurn-=turn; pendingLook-=look;
+}
 addEventListener("mousemove", e => {
   if (document.hidden || document.pointerLockElement !== document.body || flight || panelOpen()) return;
-  // turning follows the mouse directly (no delay); up/down tilts the view
-  st.heading += e.movementX * 0.003 * prefs.sensitivity; aim.heading = st.heading;
-  st.look = aim.look = Math.max(-1.55, Math.min(-0.05, aim.look - e.movementY * 0.002 * prefs.sensitivity * (prefs.invertMouseY ? -1 : 1)));
+  const dx=e.movementX*.003*prefs.sensitivity, dy=-e.movementY*.002*prefs.sensitivity*(prefs.invertMouseY?-1:1);
+  if(typeof flightRig!=='undefined' && flightRig) { pendingTurn+=dx; pendingLook+=dy; }
+  else adjustFlightLook(dx,dy);
 });
 
 const vel = { f: 0, s: 0, u: 0 };   // current speeds (forward, sideways, up), eased towards what the keys ask
@@ -120,15 +145,19 @@ scene.preRender.addEventListener(() => {
   if (document.hidden) return;
   const now = performance.now(), dt = Math.min(0.1, (now - last) / 1000); last = now;
   measureFrame(now); advanceVisibleTimers(dt);
+  advanceFlightLook(dt);
   const moveBoost = keys.has('TouchMove') ? Math.max(movementAmount('TouchMove',6), GEAR_SPEED[touchGear] || 1) : 0;   // stick gear (flight-ui.js)
-  const fwd = touch.f * moveBoost + movementAmount('KeyW',6) - movementAmount('KeyS',6);
-  const side = touch.s * moveBoost + movementAmount('KeyD',6) - movementAmount('KeyA',6);
+  const fwd = touch.f * moveBoost + horizontalAmount('KeyW','ArrowUp') - horizontalAmount('KeyS','ArrowDown');
+  const side = touch.s * moveBoost + horizontalAmount('KeyD','ArrowRight') - horizontalAmount('KeyA','ArrowLeft');
   const descent = Math.max(movementAmount('ShiftLeft',5),movementAmount('ShiftRight',5));
   const up = movementAmount('Space',5) - descent + movementAmount('TouchRise',5) - movementAmount('TouchFall',5);
   const agl = Math.max(20, st.h - ground);
   const speed = 2 * Math.min(15000, 40 + agl * 0.55) * prefs.speed; // Double the entire base curve, including its high-altitude cap.
   const climb = Math.max(60, agl * 0.9) * prefs.speed;
-  vel.f = ease(vel.f, fwd * speed, 3, dt); vel.s = ease(vel.s, side * speed * 0.8, 3, dt); vel.u = ease(vel.u, up * climb, 4, dt);
+  const rigged=typeof flightRig!=='undefined' && !!flightRig;
+  vel.f = ease(vel.f, fwd * speed, 3, dt);
+  vel.s = ease(vel.s, side * speed * .8, rigged ? (side*vel.s<0?5.9:4.1) : 3, dt);
+  vel.u = ease(vel.u, up * climb, rigged ? 4.6 : 4, dt);
   if (!fwd && !side && !up && Math.hypot(vel.f,vel.s,vel.u) < .05) vel.f = vel.s = vel.u = 0;
   if (typeof applyCruise === "function") applyCruise();
   const oldLon = st.lon, oldLat = st.lat, wasFlight = !!flight;
@@ -167,7 +196,7 @@ scene.preRender.addEventListener(() => {
   if (drone) {
     const modelPos = Cesium.Cartesian3.fromDegrees(st.lon,st.lat,st.h + Math.sin(hoverTime*2.4)*hoverAmount,undefined,scratch.modelPosition);
     // Another flying character (flyers.js) places itself; the default drone keeps the code below.
-    if (typeof poseFlyer === "function" && poseFlyer(modelPos, roll + windX, pitchTilt + windY, dt, speed, climb, pos)) {}
+    if (typeof poseFlyer === "function" && poseFlyer(modelPos, roll + windX, pitchTilt + windY, dt, speed, climb, pos, side)) {}
     else {
     scratch.rotation.heading = st.heading + Math.PI / 2; scratch.rotation.pitch = roll + windX; scratch.rotation.roll = pitchTilt + windY;
     drone.modelMatrix = Cesium.Transforms.headingPitchRollToFixedFrame(modelPos, scratch.rotation, undefined, undefined, scratch.model);

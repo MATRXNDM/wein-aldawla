@@ -423,3 +423,13 @@ body #settings-panel[data-flyer-view] .view-options button[aria-pressed=true]{ba
   body #settings-panel[data-flyer-view] .flyer-actions button{min-height:40px;font-size:12px}
   body #settings-panel[data-flyer-view] button.close-circle{width:34px;height:34px;min-height:34px;min-width:34px;margin-bottom:3px}
 }
+
+/* Keep the launcher's Home link out of the picker and its close button. */
+body:has(#settings-panel[data-flyer-view]:not([hidden])) #home-btn{visibility:hidden}
+@media(max-width:670px) and (orientation:landscape){
+  body #settings-panel[data-flyer-view]{width:min(43vw,284px);padding:7px;scrollbar-gutter:auto}
+  body #settings-panel[data-flyer-view] .flyer-actions{gap:5px}
+  body #settings-panel[data-flyer-view] .flyer-actions button{padding:5px 2px}
+  body #settings-panel[data-flyer-view] #flyer-picker .flyer-options{margin-inline:0}
+  body #settings-panel[data-flyer-view] #flyer-picker .flyer-size{gap:5px;margin-block:1px}
+}

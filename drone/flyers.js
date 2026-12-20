@@ -14,11 +14,9 @@ const FLYERS = [
   // found by Instinct (direct downloads, licences checked on their pages); textures cut to 1024 px and compressed here.
   // clips: animation when still / slow / fast; speeds: how fast it plays slow / fast; bank, climb, tilt in degrees;
   // smooth: seconds to ease into a new lean (Instinct's movement table, 16 Dec).
-  {id:'pteranodon', name:'بتيرانيودون', url:'flyers/pteranodon.glb', size:6.2, yaw:-Math.PI/2, clips:{still:'Flap', slow:'Glide', fast:'Flap'}, speeds:[.9,2],
-   bank:40, climb:22, smooth:.35, move:'flap', tone:.85,
+  {id:'pteranodon', name:'بتيرانيودون', url:'flyers/pteranodon.glb', size:6.2, yaw:-Math.PI/2, clip:'Flap', move:'flap', tone:.85,
    voice:'screech', voiceUrl:'flyers/sounds/pteranodon.mp3', credit:'"Pteranodon" — vinish.dev، CC BY 4.0 (معدّل)'},
-  {id:'eagle', name:'نسر', url:'flyers/eagle.glb', size:2.13, yaw:-Math.PI/2, clips:{still:'Fly', slow:'Glide', fast:'Fly'}, speeds:[.8,1.9],
-   bank:45, climb:25, smooth:.35, move:'flap', tone:1.4,
+  {id:'eagle', name:'نسر', url:'flyers/eagle.glb', size:2.13, yaw:-Math.PI/2, clip:'Fly', move:'flap', tone:1.4,
    voice:'screech', voiceUrl:'flyers/sounds/eagle.mp3', credit:'"Golden Eagle" — vinish.dev، CC BY 4.0 (معدّل)'},
   {id:'dragon', name:'تنين', url:'flyers/dragon.glb', size:8.2, yaw:-Math.PI/2, clip:'Fly', move:'flap', tone:.6,
    voice:'roar', voiceUrl:'flyers/sounds/dragon.mp3', credit:'"Fire Dragon" — vinish.dev، CC BY 4.0 (معدّل)'},
@@ -57,7 +55,9 @@ function clipFor(f, state) { return (f.clips && (f.clips[state] || f.clips.still
 function playClip(m, name) {
   if (!name || name === flyerClip) return;
   m.activeAnimations.removeAll(); flyerClip = name; flyerAnimTime = 0;
-  try { m.activeAnimations.add({name, loop: Cesium.ModelAnimationLoop.REPEAT, animationTime: duration => duration>0 ? flyerAnimTime/duration : 0}); } catch (_) {}
+  const animationTime=flightRig?.clipPhase || (duration=>duration>0 ? flyerAnimTime/duration : 0);
+  try { m.activeAnimations.add({name, loop:Cesium.ModelAnimationLoop.REPEAT, animationTime}); }
+  catch (_) { flyerClip=null; }
 }
 const flyerSpinRot = new Cesium.Matrix3(), flyerSpinM = new Cesium.Matrix4();   // particle systems of the current flyer
 
@@ -98,10 +98,10 @@ function makeJets(f) {
 }
 
 // --- placing the model every frame (called by flight.js); returns false for the default drone
-function poseFlyer(modelPos, rollT, pitchT, dt, topSpeed, climb, physicalPos) {
+function poseFlyer(modelPos, rollT, pitchT, dt, topSpeed, climb, physicalPos, side) {
   if (flightRig) {
-    const motion=flightRig.place(physicalPos,dt,topSpeed,climb,flyerUserSize);
-    if (motion.id==='dragon') flyerAnimTime=motion.phase*1.2;
+    const motion=flightRig.place(physicalPos,dt,topSpeed,climb,flyerUserSize,side);
+    if (motion.p.duration) flyerAnimTime=motion.phase*motion.p.duration;
     updateFlyerSound(motion.power,motion);
     return true;
   }
@@ -186,8 +186,9 @@ async function setFlyer(id, save) {
     await new Promise((ok, fail) => { if (m.ready) ok(); else { m.readyEvent.addEventListener(ok); m.errorEvent?.addEventListener(fail); } });
     if (requestedFlyer.f!==f) { scene.primitives.remove(m); return; }
     const nextRig=createFlightRig(m,f,flyerUserSize);
+    if(nextRig && flightRig && !panelOpen()) FlyerMotion.carry(nextRig.state,flightRig.state);
     const old = drone;
-    flightRig=nextRig;
+    flightRig=nextRig; resetFlightLook();
     if (flightRig) m.minimumPixelSize=0;
     flyerBank=flyerPitch=flyerAnimTime=0; flyerLastHeading=st.heading;
     drone = m; drone.show = old ? old.show : !OPT.has('nodrone');
@@ -261,7 +262,7 @@ let flyerCreditLine = null;
     row.append(b); flyerButtons.push(b);
   }
   flyerCreditLine = document.createElement('p'); flyerCreditLine.className = 'set-note';
-  // One stored size for all characters. The three flight rigs smooth this value in their frame loop.
+  // One stored size for all characters. The flight rigs smooth this value in their frame loop.
   const sizeRow = document.createElement('label'), sizeInput = document.createElement('input'), sizeOut = document.createElement('output');
   sizeInput.type = 'range'; sizeInput.min = '0.4'; sizeInput.max = '4'; sizeInput.step = '0.1'; sizeInput.value = String(flyerUserSize);
   sizeInput.setAttribute('aria-label', 'حجم الشخصية'); sizeRow.className = 'flyer-size';

@@ -31,18 +31,20 @@ const FlightAudio = (() => {
   const musicSlider=slider('مستوى الموسيقى',musicLevel,v=>{musicLevel=v;if(v) musicOn=music.checked=true;});
   box.append(soundLabel,fxSlider,musicLabel,musicSlider,note,soundStatus);
   music.addEventListener('change',()=>{musicOn=music.checked;apply();});
+  const enabled=()=>!!((soundOn&&fxLevel)||(musicOn&&musicLevel));
   function apply() {
     soundStatus.textContent=''; persist();
     if(!soundOn || !fxLevel) stop();
     if(!musicOn || !musicLevel) stopMusic();
     if(ctx) levels();
-    if ((soundOn&&fxLevel)||(musicOn&&musicLevel)) enableHum();
+    if (enabled()) enableHum();
     else if(hum){hum.gain.gain.value=0; hum.ctx.suspend().catch(()=>{});}
   }
   function unlock(e) {
-    if(document.hidden || (hum?.ctx.state==='running') || !((soundOn&&fxLevel)||(musicOn&&musicLevel))) return;
+    if(document.hidden || (hum?.ctx.state==='running') || !enabled()) return;
     if(e.type==='keydown') {
-      if(e.repeat || !/^(Key[WASDV]|Space|ShiftLeft|ShiftRight)$/.test(e.code) ||
+      if(e.repeat || e.altKey || e.ctrlKey || e.metaKey || e.target?.isContentEditable ||
+        !/^(Key[WASDV]|Arrow(?:Right|Left|Up|Down)|Space|ShiftLeft|ShiftRight)$/.test(e.code) ||
         /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName)) return;
     } else if (!e.target.closest?.('#c,#start-cover,#joystick,#lift,.flyer-options')) return;
     enableHum();
@@ -136,7 +138,7 @@ const FlightAudio = (() => {
     v.wind=layer(v,airBuffer(),680,'bandpass');
     v.low=layer(v,airBuffer(),155);
     target(v.out.gain,1,.16);
-    if(f.id==='dragon') sample(wingURL).then(b=>{if(!v.dead)v.wings=b;});
+    if(f.move==='flap') sample(wingURL).then(b=>{if(!v.dead)v.wings=b;});
     if(f.id==='mig23') sample(jetURL).then(b=>{
       if(!v.dead&&b)v.engine=layer(v,b,630);
     });
@@ -147,50 +149,67 @@ const FlightAudio = (() => {
     }
     return v;
   }
+  // Time to the strongest 10 ms of each recorded take, measured after mixing.
+  // Keep the transient on the fastest part of the visible stroke even at 24 Hz.
+  const peaks=[.181,.222,.151];
+  function wingSound(v,m,up,load) {
+    const main=m.stroke, dragon=m.id==='dragon', eagle=m.id==='eagle';
+    const phase=main ? m.p.down : m.p.recovery;
+    const eta=Math.max(0,(phase-m.phase)*m.p.duration/Math.max(.35,m.rate));
+    const latency=Math.min(.09,(ctx.baseLatency||0)+(ctx.outputLatency||0));
+    const hit=Math.max(.012,eta-latency);
+    const rate=(dragon ? .91:eagle?1.58:1.17)*(main?1:1.22)*(.979+Math.random()*.042)*Math.min(1.20,.82+.20*m.rate);
+    const strength=(dragon ? .17:eagle ? .082:.116)*(1+.30*up+.16*load+.12*m.power)*(main?1:.18);
+    if(v.wings) {
+      const index=v.hit++%3;
+      const trim=Math.max(0,peaks[index]-hit*rate);
+      const wait=Math.max(0,hit-peaks[index]/rate);
+      const duration=(.69-trim)/rate;
+      const cutoff=main ? (dragon?2350:eagle?5400:3250) : 3200;
+      swell(v,v.wings,strength,cutoff,rate,Math.min(.04,hit*.64),duration,index*.8+trim,wait);
+    }
+    // A softer recovery stroke and low air pressure beneath the membrane.
+    // A silent coast creates no events. The light wind bed continues independently.
+    const attack=Math.min(hit,main ? .125:.084);
+    swell(v,airBuffer(),strength*(main?1.15:.74),main?(dragon?290:620):730,1,
+      attack,attack+(main ? .34:.18),Math.random()*1.7,hit-attack);
+  }
   function move(f,power,m) {
     if(!ctx || !soundOn || !fxLevel || document.hidden || ctx.state!=='running') return;
     if(live && live.id!==f.id)stop();
     const v=live ||= build(f);
     const lift=m?.lift||0, up=Math.max(0,lift), down=Math.max(0,-lift), load=m?.load||0;
-    // These events come from the rendered clip's phase, not a second free-running audio clock.
-    if(m && f.id==='dragon' && (m.stroke||m.returning)) {
-      const main=m.stroke;
-      const amount=(.205+.073*up+.047*load+.035*power)*(main?1:.29);
-      const rate=(main ? .94 : 1.23)*(.955+Math.random()*.09)*Math.min(1.2,.84+.2*m.rate);
-      if(v.wings) {
-        const variation=(v.hit++%3)*.8;
-        swell(v,v.wings,amount,main?2400:3400,rate,.053,.708/rate,variation);
-      }
-      // A short low air displacement under the membrane. Also works before decoding has completed.
-      swell(v,airBuffer(),amount*(main?1.55:.83),main?240:530,.92,.10,main ? .49 : .34,Math.random()*1.7);
-    }
+    if(m && f.move==='flap' && (m.stroke||m.returning)) wingSound(v,m,up,load);
     if(ctx.currentTime-v.last<.038) return;
     v.last=ctx.currentTime;
-    const gust=.008+.04*power+.031*load+.032*down;
+    // Keep the steady air bed below the wing and turbine recordings. A bank
+    // makes a brief swell as we roll in, then settles at the new angle.
+    const onset=Math.min(1,Math.abs(m?.roll?.v||0)*.33+(m?.accel||0)*.45+(m?.brake||0)*.28);
+    const gust=(.003+.016*power+.008*load+.017*down+.012*onset)*(f.id==='mig23' ? .7 : 1);
     if(v.pan)target(v.pan.pan,Math.max(-.31,Math.min(.31,(m?.side||0)*.18+(m?.turn||0)*.11)),.14);
-    target(v.wind.volume,gust); target(v.wind.fl.frequency,480+780*power+340*down+210*load,.16);
+    target(v.wind.volume,gust*(m?.coast?1.08:1),.15);
+    target(v.wind.fl.frequency,380+590*power+280*down+140*load,.19);
     if(f.id==='mig23') {
       // A field recording supplies the turbine harmonics. No sustained high-pitched oscillator.
       const thrust=.12+.88*power;
       if(v.engine) {
-        target(v.engine.volume,.031+.136*thrust+.023*up,.24);
+        target(v.engine.volume,.039+.155*thrust+.023*up,.24);
         target(v.engine.src.playbackRate,.79+.37*thrust+.048*up-.045*down,.33);
         target(v.engine.fl.frequency,670+1730*thrust+275*load,.24);
       }
-      target(v.low.volume,(v.engine ? .13 : .23)+.24*thrust,.21);
+      target(v.low.volume,v.engine ? .065+.127*thrust : .21+.23*thrust,.21);
       target(v.low.fl.frequency,140+176*thrust,.18);
     } else if (f.move==='thrust') {
-      const drive=.085+.215*power+.07*up;
+      const drive=.067+.155*power+.06*up;
       target(v.low.volume,drive);
-      target(v.low.fl.frequency,245+power*455+105*up-110*down);
+      target(v.low.fl.frequency,205+power*370+90*up-95*down);
       target(v.pulse.frequency,(12+power*9+up*3-down*6)*(f.tone||1));
-      target(v.depth,drive*.19);
+      target(v.depth,drive*.33);
     } else if (f.move==='rotor') {
       target(v.low.volume,.084+.09*power); target(v.low.fl.frequency,580+power*900);
       target(v.pulse.frequency,(83+power*94)*(f.tone||1));target(v.depth,.065);
     } else {
-      target(v.low.volume,.036+.068*power+.048*down);
-      if (!m && flyerState!=='slow') target(v.wind.volume,gust*(1+.61*Math.sin(flyerAnimTime*10)));
+      target(v.low.volume,.023+.045*power+.04*down+.016*onset);
     }
   }
   async function cue(f) {
@@ -198,8 +217,8 @@ const FlightAudio = (() => {
     const id=++cueId; end(currentCue);
     const v=currentCue=voice(fx);
     if(f.id==='soldier') {
-      swell(v,airBuffer(),.16,740,1,.028,.36);
-      tone(v,410,365,.029,.025,.12);tone(v,540,510,.016,.155,.14);
+      swell(v,airBuffer(),.092,660,1,.06,.38);
+      tone(v,350,280,.016,.02,.17);tone(v,495,440,.012,.145,.13);
       return;
     }
     const url=f.id==='mig23'?jetURL:f.voiceUrl;
@@ -229,6 +248,7 @@ const FlightAudio = (() => {
     n.frequency.exponentialRampToValueAtTime(hz*(bell?1:1.0015),end);
     a.gain.setValueAtTime(0,at);
     a.gain.linearRampToValueAtTime(volume,at+(bell ? .09 : 2.35));
+    if(!bell) a.gain.setValueAtTime(volume*.86,at+5.25);
     a.gain.exponentialRampToValueAtTime(volume*.002,end-.08);
     a.gain.linearRampToValueAtTime(0,end);
     if(ctx.createStereoPanner) {
@@ -262,5 +282,5 @@ const FlightAudio = (() => {
     }
     nextBar=at+[7.6,8.4,7.7,9][bar%4]; bar++;
   }
-  return {apply,attach,stop,move,cue,tick};
+  return {enabled,apply,attach,stop,move,cue,tick};
 })();

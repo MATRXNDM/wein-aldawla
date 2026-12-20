@@ -1,4 +1,4 @@
-﻿// Optional missions and bounded model/camera/audio effects; no map entities are added.
+// Optional missions and bounded model/camera/audio effects; no map entities are added.
 const missionButton = document.createElement('button');
 missionButton.textContent = 'مهمة'; missionButton.setAttribute('aria-pressed','false');
 $('tools').append(missionButton);
@@ -75,8 +75,11 @@ const soundLabel = document.createElement('label'), soundInput = document.create
 soundInput.type = 'checkbox'; soundLabel.append(soundInput,' صوت الحركة والشخصية');
 $('settings-panel').append(soundLabel,soundStatus);
 let hum = null, soundOn = false, musicOn = false;
+function flightAudioEnabled() {
+  return typeof FlightAudio!=='undefined' ? FlightAudio.enabled() : soundOn || musicOn;
+}
 async function enableHum() {
-  if ((!soundOn && !musicOn) || document.hidden) return;
+  if (!flightAudioEnabled() || document.hidden) return;
   try {
     if (!hum) {
       const Audio = window.AudioContext || window.webkitAudioContext;
@@ -88,7 +91,7 @@ async function enableHum() {
       if (typeof FlightAudio!=='undefined') FlightAudio.attach(hum);
     }
     await hum.ctx.resume();
-    if ((!soundOn && !musicOn) || document.hidden) await hum.ctx.suspend();
+    if (!flightAudioEnabled() || document.hidden) await hum.ctx.suspend();
   } catch (_) { soundStatus.textContent = 'ما اشتغل الصوت هلق. جرّب شغّله من جديد.'; }
 }
 soundInput.addEventListener('change',() => {
@@ -101,7 +104,7 @@ document.addEventListener('visibilitychange',() => {
   if (document.hidden && hum) {
     if (typeof FlightAudio!=='undefined') FlightAudio.stop();
     hum.gain.gain.value = 0; hum.ctx.suspend().catch(()=>{});
-  } else if (hum && (soundOn || musicOn)) enableHum();
+  } else if (hum && flightAudioEnabled()) enableHum();
 });
 let windX = 0, windY = 0, windTargetX = 0, windTargetY = 0, windTime = 0, audioTime = 0;
 const baseFlightFov = viewer.camera.frustum.fov;
