@@ -5,14 +5,14 @@ const FlyerMotion = (() => {
   // Anchors are in Cesium's model space (forward, left, up), measured from these GLBs.
   // span is the length / wingspan / height in file units, frame is the desired fraction of the short edge.
   const profiles = {
-    dragon: {span:9.7, frame:.268, limit:.80, x:0, z:3.22, bank:39, climb:23, yaw:14, response:11.7, tilt:4,
+    dragon: {span:9.7, frame:.268, limit:.80, x:0, z:3.22, bank:66, climb:23, yaw:14, response:11.7, tilt:4,
       duration:1.2, down:.57, recovery:1, open:.63, beat:.87, group:2, rest:1.35},
-    eagle:{span:2.1,frame:.22,limit:.79,x:.05,z:.564,bank:46,climb:24,yaw:16,response:15,tilt:3,
+    eagle:{span:2.1,frame:.22,limit:.79,x:.05,z:.564,bank:70,climb:24,yaw:16,response:15,tilt:3,
       duration:1.05,down:.31,recovery:.81,open:.345,beat:1.19,group:2,rest:2.5},
-    pteranodon:{span:6.2,frame:.25,limit:.78,x:.14,z:1.974,bank:41,climb:21,yaw:13,response:12,tilt:3,
+    pteranodon:{span:6.2,frame:.25,limit:.78,x:.14,z:1.974,bank:66,climb:21,yaw:13,response:12,tilt:3,
       duration:1.1,down:.53,recovery:1,open:.555,beat:1,group:1,rest:2.05},
-    mig23:  {span:16.7, frame:.425, limit:.84, x:-.55, z:1.92, bank:52, climb:29, yaw:8, response:14, tilt:-1.8},
-    soldier:{span:1.83, frame:.15, limit:.67, x:-.045, z:.975, bank:19, climb:14, yaw:14, response:12, tilt:36}
+    mig23:  {span:16.7, frame:.425, limit:.84, x:-.55, z:1.92, bank:75, climb:29, yaw:8, response:14, tilt:-1.8},
+    soldier:{span:1.83, frame:.15, limit:.67, x:-.045, z:.975, bank:40, climb:14, yaw:14, response:12, tilt:36}
   };
   const clamp = (v,lo=-1,hi=1) => Math.max(lo, Math.min(hi,v));
   const fade = (a,b,k,dt) => a+(b-a)*(-Math.expm1(-k*dt));
@@ -106,7 +106,8 @@ const FlyerMotion = (() => {
     const forward=Math.max(0,s.forward), backwards=Math.min(0,s.forward);
     s.turnLag=fade(s.turnLag,steer,s.id==='dragon'?6.3:8.2,dt);
     s.tail=fade(s.tail,s.turnLag,3.4,dt);
-    const roll=p.bank*steer*(1+.11*s.fast*(1-Math.abs(steer)))*strength;
+    // The body bank is the character's own pose, not camera motion: keep it full under reduced motion.
+    const roll=p.bank*steer*(1+.11*s.fast*(1-Math.abs(steer)));
     s.detail=reduced ? .24 : 1;
     let pitch=p.climb*s.lift - p.tilt*forward - backwards*(s.id==='soldier'?14:3);
     let yaw=p.yaw*clamp(.52*s.control+.44*s.side+.29*s.turn);
