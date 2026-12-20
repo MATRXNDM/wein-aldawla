@@ -104,6 +104,7 @@ addEventListener("mousemove", e => {
   else adjustFlightLook(dx,dy);
 });
 
+let flyTurn = 0;   // flying characters: current turn rate (rad/s) from A/D
 const vel = { f: 0, s: 0, u: 0 };   // current speeds (forward, sideways, up), eased towards what the keys ask
 const ease = (cur, target, rate, dt) => cur + (target - cur) * (1 - Math.exp(-rate * dt));
 let last = performance.now(), sampleT = 0, placeT = 0, hudT = 0, roll = 0, pitchTilt = 0;
@@ -156,7 +157,17 @@ scene.preRender.addEventListener(() => {
   const climb = Math.max(60, agl * 0.9) * prefs.speed;
   const rigged=typeof flightRig!=='undefined' && !!flightRig;
   vel.f = ease(vel.f, fwd * speed, 3, dt);
-  vel.s = ease(vel.s, side * speed * .8, rigged ? (side*vel.s<0?5.9:4.1) : 3, dt);
+  if (rigged) {
+    // Flying characters turn like a bird or plane: A/D bank and swing the heading
+    // (the body and wings follow the turn rate in flyer-motion.js) instead of sliding sideways.
+    const steer = Math.max(-1, Math.min(1, side)), target = steer * (fwd > 0 ? .85 : .6);
+    flyTurn = ease(flyTurn, target, Math.abs(target) > Math.abs(flyTurn) ? 2.2 : 3.2, dt);
+    if (!flight && !panelOpen() && Math.abs(flyTurn) > 1e-4) { st.heading += flyTurn * dt; aim.heading = st.heading; }
+    vel.s = ease(vel.s, 0, 4, dt);
+  } else {
+    flyTurn = 0;
+    vel.s = ease(vel.s, side * speed * .8, 3, dt);
+  }
   vel.u = ease(vel.u, up * climb, rigged ? 4.6 : 4, dt);
   if (!fwd && !side && !up && Math.hypot(vel.f,vel.s,vel.u) < .05) vel.f = vel.s = vel.u = 0;
   if (typeof applyCruise === "function") applyCruise();

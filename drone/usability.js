@@ -118,7 +118,9 @@ function updateCamera(pos, agl, dt) {
   cameraRange = cameraRange === null ? targetRange : ease(cameraRange,targetRange,6,dt);
   cameraPitch = ease(cameraPitch,targetPitch,6,dt);
   if (drone) drone.show = !frame && !sight && (overview || cameraMode !== 2) && !OPT.has('nodrone');
-  scratch.camera.heading = st.heading; scratch.camera.pitch = cameraPitch; scratch.camera.range = cameraRange;
+  // Flying characters: the camera trails the turn so the body is seen swinging into it.
+  const turnLag = typeof flyTurn !== "undefined" && !frame && !overview ? flyTurn * .5 : 0;
+  scratch.camera.heading = st.heading - turnLag; scratch.camera.pitch = cameraPitch; scratch.camera.range = cameraRange;
   if (!overview && (sight || cameraMode === 2) && cameraRange < .05) {
     scratch.view.destination=pos;scratch.view.orientation.heading=st.heading;scratch.view.orientation.pitch=cameraPitch;
     viewer.camera.setView(scratch.view);
