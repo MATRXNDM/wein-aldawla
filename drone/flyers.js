@@ -1,68 +1,36 @@
-// Pick what you fly as: the drone, other aircraft, birds or armoured characters. Each one has its own
-// movement sound and a short call, and the ones with jets get a flame that goes orange -> yellow ->
-// blue-white as they speed up. Only the flyer in use is loaded (phones and iPads run short of memory).
-// flight.js asks poseFlyer() to place the model; game-feel.js asks flyerOwnsSound() before its drone hum.
-// A character is listed only once its file is in drone/flyers/ (see FLYERS below).
+// Load only the selected model. The small drone is also the recovery model.
+const DEFAULT_FLYER = 'pdrone';
 const FLYERS = [
-  // the drone the game always had (flight.js loads and poses it)
-  {id:'quad', name:'الدرون', url:'model/scene.gltf', fixedScale:0.0035, move:'rotor', voice:'beep', voiceUrl:'flyers/sounds/drone.mp3',
-   credit:'Quadrocopter 2 — yanix, CC BY 4.0'},
-  {id:'cdrone', name:'درون سيزيوم', url:'flyers/cesium-drone.glb', size:1.2, yaw:-Math.PI/2, clip:'Fly', move:'rotor', voice:'beep', voiceUrl:'flyers/sounds/robot.mp3',
-   tone:1.3, bank:25, climb:15, smooth:.3, credit:'Cesium Drone — Ed Mackey / AGI, CC BY 4.0'},
-  {id:'pdrone', name:'درون صغير', url:'flyers/poly-drone.glb', size:.5, yaw:-Math.PI/2, rotors:[['Rotor_FL',.255,.13],['Rotor_FR',-.25,.13],['Rotor_BL',.255,-.39],['Rotor_BR',-.25,-.39]],
-   move:'rotor', voice:'beep', voiceUrl:'flyers/sounds/drone.mp3', tone:1.6, bank:25, climb:15, smooth:.25, credit:'Drone — NateGazzard (Poly Pizza), CC BY 3.0'},
-  // found by Instinct (direct downloads, licences checked on their pages); textures cut to 1024 px and compressed here.
-  // clips: animation when still / slow / fast; speeds: how fast it plays slow / fast; bank, climb, tilt in degrees;
-  // smooth: seconds to ease into a new lean (Instinct's movement table, 16 Dec).
-  {id:'pteranodon', name:'بتيرانيودون', url:'flyers/pteranodon.glb', size:6.2, yaw:-Math.PI/2, clip:'Flap', move:'flap', tone:.85,
-   voice:'screech', voiceUrl:'flyers/sounds/pteranodon.mp3', credit:'"Pteranodon" — vinish.dev، CC BY 4.0 (معدّل)'},
-  {id:'eagle', name:'نسر', url:'flyers/eagle.glb', size:2.13, yaw:-Math.PI/2, clip:'Fly', move:'flap', tone:1.4,
-   voice:'screech', voiceUrl:'flyers/sounds/eagle.mp3', credit:'"Golden Eagle" — vinish.dev، CC BY 4.0 (معدّل)'},
   {id:'dragon', name:'تنين', url:'flyers/dragon.glb', size:8.2, yaw:-Math.PI/2, clip:'Fly', move:'flap', tone:.6,
    voice:'roar', voiceUrl:'flyers/sounds/dragon.mp3', credit:'"Fire Dragon" — vinish.dev، CC BY 4.0 (معدّل)'},
   {id:'mig23', name:'ميغ 23', url:'flyers/mig23.glb', size:16.7, yaw:-Math.PI/2, move:'jet', tone:1, jets:[[0,-7.76,1.435]],
    voice:'jet', credit:'"Mig-23 MLD" — Tim Samedov عبر AiZity، CC BY 4.0 (معدّل)'},
-  {id:'cyborg', name:'سايبورغ', url:'flyers/cyborg.glb', size:1.88, yaw:-Math.PI/2, tilt:77, bank:30, climb:15, smooth:.3, move:'thrust', tone:1.2,
-   jets:[[-.12,-.95,0],[.12,-.95,0],[-.3,.75,0],[.3,.75,0]], flame:.22,
-   voice:'beep', voiceUrl:'flyers/sounds/robot.mp3', credit:'"Cyber Male Character" — AiZity، CC0'},
   {id:'soldier', name:'جندي', url:'flyers/soldier.glb', size:1.83, yaw:-Math.PI/2, move:'thrust', tone:.9,
    jets:[[-.118,-.285,1.152],[.118,-.285,1.152]], voice:'radio', credit:'"Infantry Soldier" — vinish.dev، CC BY 4.0 (معدّل)'},
-  {id:'astronaut', name:'رائد فضاء', url:'flyers/astronaut.glb', size:1.87, yaw:-Math.PI/2, clips:{still:'Idle', slow:'Idle', fast:'Run'}, speeds:[1,1.5],
-   tilt:15, bank:28, climb:14, smooth:.4, move:'thrust', tone:1.1, jets:[[-.15,-.95,0],[.15,-.95,0]], flame:.25,
-   voice:'radio', voiceUrl:'flyers/sounds/astronaut.mp3', credit:'"Spacewalk Astronaut" — vinish.dev، CC BY 4.0 (معدّل)'},
-  {id:'knight', name:'فارس', url:'flyers/knight.glb', size:1.73, yaw:-Math.PI/2, clips:{still:'Idle', slow:'Idle', fast:'Run'}, speeds:[1,1.5],
-   tilt:22, bank:26, climb:10, smooth:.35, move:'thrust', tone:.8, jets:[[-.12,-.9,0],[.12,-.9,0]], flame:.22,
-   voice:'clank', voiceUrl:'flyers/sounds/knight.mp3', credit:'"Knight Commander" — vinish.dev، CC BY 4.0 (معدّل)'},
+  {id:'pdrone', name:'درون صغير', url:'flyers/poly-drone.glb', size:.5, yaw:-Math.PI/2, rotors:[['Rotor_FL',.255,.13],['Rotor_FR',-.25,.13],['Rotor_BL',.255,-.39],['Rotor_BR',-.25,-.39]],
+   move:'rotor', voice:'beep', voiceUrl:'flyers/sounds/drone.mp3', tone:1.6, bank:25, climb:15, smooth:.25, credit:'Drone — NateGazzard (Poly Pizza), CC BY 3.0'},
+  {id:'eagle', name:'نسر', url:'flyers/eagle.glb', size:2.13, yaw:-Math.PI/2, clip:'Fly', move:'flap', tone:1.4,
+   voice:'screech', voiceUrl:'flyers/sounds/eagle.mp3', credit:'"Golden Eagle" — vinish.dev، CC BY 4.0 (معدّل)'},
 ];
-// size: real length in metres (the file is measured and scaled to it); yaw: turn so its nose faces forward;
-// tilt: lean forward when moving (people fly lying down); jets: [right, forward, up] in metres of the real size;
-// move: rotor | jet | flap | thrust; voice: beep | screech | roar | boom | radio | clank, or voiceUrl (a sound file).
+function flyerById(id) {
+  return FLYERS.find(f=>f.id===id) || FLYERS.find(f=>f.id===DEFAULT_FLYER);
+}
+function initialFlyer(saved,crashed) {
+  return flyerById(crashed ? DEFAULT_FLYER : saved);
+}
 
 let flightRig=null, requestedFlyer=null;
 const FLYER_KEY = 'drone-flyer';
-let flyerCur = FLYERS[0], flyerAnimTime = 0, flyerLoading = false;
-const flyerPose = new Cesium.HeadingPitchRoll(), flyerEnu = new Cesium.Matrix4(), flyerTmp = new Cesium.Cartesian3();
-const flyerJetWorld = new Cesium.Cartesian3(), flyerEmitter = new Cesium.Matrix4(), flyerRot = new Cesium.Matrix3();
-let flyerJets = [], flyerRotors = [], flyerSpin = 0, flyerBaseScale = 0.0035, flyerBasePx = 90;   // start values: the default drone (flight.js)
+let flyerCur = flyerById(DEFAULT_FLYER), flyerLoading = false;
+const flyerPose = new Cesium.HeadingPitchRoll(), flyerJetWorld = new Cesium.Cartesian3();
+let flyerJets = [], flyerRotors = [], flyerSpin = 0, flyerBaseScale = 1, flyerBasePx = 60;
 let flyerUserSize = (() => { try { const v = parseFloat(localStorage.getItem('drone-flyer-size')); return v >= .4 && v <= 4 ? v : 1; } catch (_) { return 1; } })();
 function applyFlyerSize(m) {
   if (!m || flightRig) return;
   m.scale = flyerBaseScale * flyerUserSize; m.minimumPixelSize = Math.round(flyerBasePx * flyerUserSize);
 }
-// Animation per state: clips:{still, slow, fast}; a plain clip is used for all three.
-let flyerClip = null, flyerState = 'still', flyerStateTime = 0, flyerLastHeading = 0, flyerBank = 0, flyerPitch = 0;
-function clipFor(f, state) { return (f.clips && (f.clips[state] || f.clips.still)) || f.clip || null; }
-function playClip(m, name) {
-  if (!name || name === flyerClip) return;
-  m.activeAnimations.removeAll(); flyerClip = name; flyerAnimTime = 0;
-  const animationTime=flightRig?.clipPhase || (duration=>duration>0 ? flyerAnimTime/duration : 0);
-  try { m.activeAnimations.add({name, loop:Cesium.ModelAnimationLoop.REPEAT, animationTime}); }
-  catch (_) { flyerClip=null; }
-}
-const flyerSpinRot = new Cesium.Matrix3(), flyerSpinM = new Cesium.Matrix4();   // particle systems of the current flyer
-
-function flyerById(id) { return FLYERS.find(f => f.id === id) || FLYERS[0]; }
-function flyerOwnsSound() { return flyerCur.id !== 'quad'; }
+let flyerLastHeading = 0, flyerBank = 0, flyerPitch = 0;
+const flyerSpinRot = new Cesium.Matrix3(), flyerSpinM = new Cesium.Matrix4();
 
 // --- flame: one soft round sprite, coloured by speed
 let flameSprite = null;
@@ -73,10 +41,6 @@ function flameImage() {
   r.addColorStop(0,'rgba(255,255,255,1)'); r.addColorStop(.4,'rgba(255,255,255,.55)'); r.addColorStop(1,'rgba(255,255,255,0)');
   g.fillStyle = r; g.fillRect(0,0,64,64);
   return flameSprite = c.toDataURL();
-}
-const FLAME_SLOW = new Cesium.Color(1,.45,.1,.9), FLAME_MID = new Cesium.Color(1,.92,.55,.95), FLAME_FAST = new Cesium.Color(.55,.82,1,1);
-function mixColor(a, b, t, out) {
-  out.red = a.red+(b.red-a.red)*t; out.green = a.green+(b.green-a.green)*t; out.blue = a.blue+(b.blue-a.blue)*t; out.alpha = 1; return out;
 }
 // The scene clock is stopped in this game, so Cesium particle systems would never emit. The flame is a
 // short row of glowing sprites behind each jet instead, flickering and stretching with speed.
@@ -97,15 +61,13 @@ function makeJets(f) {
   }
 }
 
-// --- placing the model every frame (called by flight.js); returns false for the default drone
+// Place the selected model each frame. Only the small drone uses the rotor path.
 function poseFlyer(modelPos, rollT, pitchT, dt, topSpeed, climb, physicalPos, side) {
   if (flightRig) {
     const motion=flightRig.place(physicalPos,dt,topSpeed,climb,flyerUserSize,side);
-    if (motion.p.duration) flyerAnimTime=motion.phase*motion.p.duration;
     updateFlyerSound(motion.power,motion);
-    return true;
+    return;
   }
-  if (flyerCur.id === 'quad') { for (const j of flyerJets) for (const p of j.puffs) p.show = false; return false; }
   // 0 standing still, 1 at full boost: plain W is about a third (orange), a double tap two thirds, a triple tap blue-white
   const t = Math.min(1, Math.hypot(vel.f, vel.s, vel.u) / Math.max(1, (topSpeed || 300) * 3));
   const forward = Math.max(0, Math.min(1, vel.f / 60));
@@ -124,10 +86,6 @@ function poseFlyer(modelPos, rollT, pitchT, dt, topSpeed, climb, physicalPos, si
   flyerPitch += (pitchTo - flyerPitch) * Math.min(1, dt / smooth);
   flyerPose.pitch = flyerPitch; flyerPose.roll = flyerBank;
   drone.modelMatrix = Cesium.Transforms.headingPitchRollToFixedFrame(modelPos, flyerPose, undefined, undefined, drone.modelMatrix);
-  const state = t < .04 ? 'still' : t < .4 ? 'slow' : 'fast';
-  if (state !== flyerState) { if ((flyerStateTime += dt) > .35) { flyerState = state; flyerStateTime = 0; playClip(drone, clipFor(flyerCur, state)); } }
-  else flyerStateTime = 0;
-  flyerAnimTime += dt * (flyerCur.speeds ? flyerCur.speeds[flyerState === 'fast' ? 1 : 0] : .6 + 1.8 * t);
   if (flyerRotors.length) {   // spin each rotor about its own up axis (glTF Y), keeping where it sits
     flyerSpin += dt * (40 + 40 * t);
     Cesium.Matrix4.fromRotation(Cesium.Matrix3.fromRotationY(flyerSpin, flyerSpinRot), flyerSpinM);
@@ -136,33 +94,7 @@ function poseFlyer(modelPos, rollT, pitchT, dt, topSpeed, climb, physicalPos, si
       Cesium.Matrix4.multiply(m, flyerSpinM, m); r.node.matrix = Cesium.Matrix4.multiply(m, r.back, m);
     }
   }
-  // flames: placed at each jet point, pointing backwards; sized up as much as the model is (minimumPixelSize)
-  if (flyerJets.length) {
-    const cam = viewer.camera, fovy = cam.frustum.fovy || 1;
-    const dist = Math.max(1, Cesium.Cartesian3.distance(cam.positionWC, modelPos));
-    const sizePx = (flyerCur.size || 1) * scene.canvas.clientHeight / (2 * dist * Math.tan(fovy / 2));
-    const k = Math.max(1, (drone.minimumPixelSize || 90) / Math.max(.01, sizePx));
-    Cesium.Transforms.eastNorthUpToFixedFrame(modelPos, undefined, flyerEnu);
-    const h = st.heading, sh = Math.sin(h), ch = Math.cos(h);
-    const color = t < .5 ? mixColor(FLAME_SLOW, FLAME_MID, t * 2, new Cesium.Color()) : mixColor(FLAME_MID, FLAME_FAST, (t - .5) * 2, new Cesium.Color());
-    const on = drone.show && t > .05, base = (flyerCur.flame || .25) * k * (1 + 1.2 * t), length = base * (1.2 + 2.5 * t);
-    for (const j of flyerJets) {
-      const [r, f, u] = j.offset, n = j.puffs.length;
-      for (let i = 0; i < n; i++) {
-        const p = j.puffs[i], a = i / (n - 1), back = a * length + (Math.random() - .5) * base * .2;
-        // along the jet's line, backwards (minus forward) and slightly down
-        const fb = f - back / k, ub = u - back * .15 / k;
-        flyerTmp.x = (r * ch + fb * sh) * k; flyerTmp.y = (-r * sh + fb * ch) * k; flyerTmp.z = ub * k;
-        p.position = Cesium.Matrix4.multiplyByPoint(flyerEnu, flyerTmp, flyerJetWorld);
-        const size = base * (1 - .65 * a) * (.85 + Math.random() * .3);
-        p.width = p.height = size; p.show = on;
-        p.color = new Cesium.Color(color.red + (1 - color.red) * (1 - a) * .6, color.green + (1 - color.green) * (1 - a) * .6,
-          color.blue + (1 - color.blue) * (1 - a) * .6, (1 - a) * .9);
-      }
-    }
-  }
   updateFlyerSound(t);
-  return true;
 }
 
 // --- loading: the new model first, then the old one goes, so the screen never shows nothing
@@ -177,8 +109,9 @@ async function setFlyer(id, save) {
   try {
     // The new model loads hidden while the old one keeps flying; it only takes over once it is ready.
     // smallest size on screen grows with the real size, so a jet stays far bigger than a bird or a person
-    const minPx = f.fixedScale ? 90 : Math.round(Math.max(50, Math.min(360, 120 * Math.sqrt((f.size || 2) / 2))));
-    m = await Cesium.Model.fromGltfAsync({url: f.url, scale: f.fixedScale || 1, minimumPixelSize: minPx, maximumScale: 20000});
+    const minPx = Math.round(Math.max(50, Math.min(360, 120 * Math.sqrt((f.size || 2) / 2))));
+    m = await Cesium.Model.fromGltfAsync({url: f.url, scale: 1, minimumPixelSize: minPx, maximumScale: 20000});
+    await whenVisible();
     m.show = false; m.shadows = Cesium.ShadowMode.DISABLED;
     m.imageBasedLighting.imageBasedLightingFactor = new Cesium.Cartesian2(.3, .55); m.imageBasedLighting.luminanceAtZenith = .3;
     if (drone) m.modelMatrix = Cesium.Matrix4.clone(drone.modelMatrix);
@@ -187,21 +120,22 @@ async function setFlyer(id, save) {
     if (requestedFlyer.f!==f) { scene.primitives.remove(m); return; }
     const nextRig=createFlightRig(m,f,flyerUserSize);
     if(nextRig && flightRig && !panelOpen()) FlyerMotion.carry(nextRig.state,flightRig.state);
+    if (f.clip) {
+      m.activeAnimations.animateWhilePaused = true;
+      m.activeAnimations.add({name:f.clip, loop:Cesium.ModelAnimationLoop.REPEAT, animationTime:nextRig.clipPhase});
+    }
     const old = drone;
     flightRig=nextRig; resetFlightLook();
     if (flightRig) m.minimumPixelSize=0;
-    flyerBank=flyerPitch=flyerAnimTime=0; flyerLastHeading=st.heading;
+    flyerBank=flyerPitch=0; flyerLastHeading=st.heading;
     drone = m; drone.show = old ? old.show : !OPT.has('nodrone');
     if (old) drone.modelMatrix = Cesium.Matrix4.clone(old.modelMatrix);
     // real size first; the player's size slider multiplies it (and the smallest size on screen)
-    flyerBaseScale = f.fixedScale || (f.size || 1) / Math.max(.001, m.boundingSphere.radius * 2);
+    flyerBaseScale = (f.size || 1) / Math.max(.001, m.boundingSphere.radius * 2);
     flyerBasePx = minPx; applyFlyerSize(m);
     // each rotor: [part name, x, z] of its hub in the file, so it turns in place
     flyerRotors = (f.rotors || []).map(([n, x, z]) => ({node: m.getNode(n), x, z})).filter(r => r.node)
       .map(r => ({node: r.node, base: Cesium.Matrix4.clone(r.node.originalMatrix), to: Cesium.Matrix4.fromTranslation(new Cesium.Cartesian3(r.x, 0, r.z)), back: Cesium.Matrix4.fromTranslation(new Cesium.Cartesian3(-r.x, 0, -r.z))}));
-    props = f.id === 'quad' ? [1, 2, 3, 4].map(i => m.getNode(`quadrocopter_propeller_${i}_object_Material_0`)).filter(Boolean) : [];
-    m.activeAnimations.animateWhilePaused = true; flyerClip = null; flyerState = 'still'; flyerStateTime = 0;
-    playClip(m, clipFor(f, 'still'));
     if (old) { scene.primitives.remove(old); }
     flyerCur = f; makeJets(f); stopFlyerSound();
     if (requestedFlyer.save) {
@@ -211,7 +145,10 @@ async function setFlyer(id, save) {
   } catch (err) {
     console.warn('Flyer unavailable:', err);
     if (m && m !== drone) try { scene.primitives.remove(m); } catch (_) {}
-    if (typeof toast === 'function') toast('ما قدرنا نحمّل هالشكل؛ رجعنا للي قبله.');
+    if (!drone && requestedFlyer.f===f && f.id!==DEFAULT_FLYER) {
+      requestedFlyer={f:flyerById(DEFAULT_FLYER),save:false};
+    } else if (!drone) showLoadFailure('ما قدرنا نحمّل شكل الدرون، جرّب تختار شخصية تانية.');
+    else if (typeof toast === 'function') toast('ما قدرنا نحمّل هالشكل، رجعنا للي قبله.');
   } finally {
     const next=requestedFlyer; requestedFlyer=null; flyerLoading=false;
     if (next && next.f!==f) await setFlyer(next.f.id,next.save);
@@ -255,10 +192,9 @@ let flyerCreditLine = null;
     audio.querySelector('summary').focus({preventScroll:true}); audio.scrollIntoView({block:'start'});
   };
   const row = document.createElement('div'); row.className = 'view-options flyer-options'; row.setAttribute('role', 'group'); row.setAttribute('aria-label', 'شو بدك تطير');
-  const firstRow=['dragon','mig23','soldier'];
-  for (const f of [...firstRow.map(flyerById),...FLYERS.filter(f=>!firstRow.includes(f.id))]) {
+  for (const f of FLYERS) {
     const b = document.createElement('button'); b.type = 'button'; b.dataset.id = f.id; b.textContent = f.name;
-    b.title=f.name; b.onclick = () => { returnToFlight(); if (!flyerLoading && f === flyerCur) playFlyerVoice(); else setFlyer(f.id, true); };
+    b.title=f.name; b.onclick = () => { returnToFlight(); if (drone && !flyerLoading && f === flyerCur) playFlyerVoice(); else setFlyer(f.id, true); };
     row.append(b); flyerButtons.push(b);
   }
   flyerCreditLine = document.createElement('p'); flyerCreditLine.className = 'set-note';
@@ -281,14 +217,16 @@ addEventListener('keydown', e => {
   if (e.code !== 'KeyV' || e.repeat || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) return;
   playFlyerVoice();
 });
-// back to the saved one once the default drone is in place
+// Resolve old preferences before starting any model request.
 {
-  let saved = null; try { saved = localStorage.getItem(FLYER_KEY); } catch (_) {}
-  // after the browser closed the game for memory, start on the light default drone instead
+  let saved = null;
+  try { saved = localStorage.getItem(FLYER_KEY); } catch (_) {}
   const crashed = typeof recoveredFromCrash !== 'undefined' && recoveredFromCrash;
-  if (saved && saved !== 'quad' && !crashed && FLYERS.some(f => f.id === saved)) {
-    const wait = setInterval(() => { if (drone || flyerLoading) { clearInterval(wait); if (!flyerLoading && flyerCur.id==='quad') setFlyer(saved, false); } }, 500);
+  const initial = initialFlyer(saved,crashed);
+  if (saved && !crashed && saved!==initial.id) {
+    try { localStorage.setItem(FLYER_KEY,initial.id); } catch (_) {}
   }
+  setFlyer(initial.id,false);
 }
 // Keep the active model visible when changing the character or size from the toolbar.
 function returnToFlight() {
@@ -320,5 +258,3 @@ $('flyer-button')?.addEventListener('click',()=>showFlyerView('pick'));
     $('flight-audio').open=$('flyer-picker').open=false;
   }).observe(panel,{attributes:true,attributeFilter:['hidden']});
 }
-// the saved size also applies to the default drone once flight.js has loaded it
-{ const w = setInterval(() => { if (drone) { clearInterval(w); if (flyerCur.id === 'quad' && flyerUserSize !== 1) applyFlyerSize(drone); } }, 500); }

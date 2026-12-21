@@ -5,25 +5,11 @@ loadMapData().catch(err => { console.error(err); if (!loadFailed) showLoadFailur
 // --- the drone: a model primitive moved every frame, with its four propellers spinning ---
 const scratch = {
   modelPosition: new Cesium.Cartesian3(), position: new Cesium.Cartesian3(), delta: new Cesium.Cartesian3(), screen: new Cesium.Cartesian2(),
-  ground: new Cesium.Cartographic(), rotation: new Cesium.HeadingPitchRoll(),
-  camera: new Cesium.HeadingPitchRange(), model: new Cesium.Matrix4(),
-  propRotation: new Cesium.Matrix3(), propMatrix: new Cesium.Matrix4()
+  ground: new Cesium.Cartographic(), camera: new Cesium.HeadingPitchRange()
 };
 scratch.view={destination:null,orientation:{heading:0,pitch:0,roll:0}};
 const dronePos = () => Cesium.Cartesian3.fromDegrees(st.lon, st.lat, st.h, undefined, scratch.position);
-let drone = null, props = [], spin = 0, hoverTime = 0, hoverAmount = 0;
-Cesium.Model.fromGltfAsync({ url: "model/scene.gltf", scale: 0.0035, minimumPixelSize: 90, maximumScale: 20000 })   // the file is ~800 units wide: about 3 m real size
-  .then(async m => {
-    await whenVisible();
-    if (drone) { m.destroy(); return; } // A quick picker selection already loaded.
-    drone = scene.primitives.add(m); drone.show = !OPT.has("nodrone");
-    // brighter light and soft reflections on the drone so its metal, plastic and details read well
-    m.lightColor = new Cesium.Cartesian3(2.6, 2.6, 2.6);
-    m.imageBasedLighting.imageBasedLightingFactor = new Cesium.Cartesian2(1.0, 1.0);
-    m.imageBasedLighting.luminanceAtZenith = 0.9;
-    m.shadows = Cesium.ShadowMode.DISABLED;
-    m.readyEvent.addEventListener(() => { if (drone !== m) return; props = [1, 2, 3, 4].map(i => m.getNode(`quadrocopter_propeller_${i}_object_Material_0`)).filter(Boolean); });
-  }).catch(err => { console.warn("Drone model unavailable:",err); showLoadFailure("ما قدرنا نحمّل شكل الدرون؛ فيك تكمّل الطيران وتجرّب تحدّث الصفحة."); });
+let drone = null, hoverTime = 0, hoverAmount = 0; // flyers.js loads the selected model.
 
 let toastT = 0;
 
@@ -208,16 +194,7 @@ scene.preRender.addEventListener(() => {
   hoverAmount = prefs.reduceMotion ? 0 : ease(hoverAmount, idle ? .18 : 0, 4, dt);
   if (drone) {
     const modelPos = Cesium.Cartesian3.fromDegrees(st.lon,st.lat,st.h + Math.sin(hoverTime*2.4)*hoverAmount,undefined,scratch.modelPosition);
-    // Another flying character (flyers.js) places itself; the default drone keeps the code below.
-    if (typeof poseFlyer === "function" && poseFlyer(modelPos, roll + windX, pitchTilt + windY, dt, speed, climb, pos, side)) {}
-    else {
-    scratch.rotation.heading = st.heading + Math.PI / 2; scratch.rotation.pitch = roll + windX; scratch.rotation.roll = pitchTilt + windY;
-    drone.modelMatrix = Cesium.Transforms.headingPitchRollToFixedFrame(modelPos, scratch.rotation, undefined, undefined, scratch.model);
-    }
-    spin += dt * 60;
-    Cesium.Matrix3.fromRotationZ(spin, scratch.propRotation);
-    Cesium.Matrix4.fromRotation(scratch.propRotation, scratch.propMatrix);
-    for (const n of props) n.matrix = scratch.propMatrix;
+    poseFlyer(modelPos, roll + windX, pitchTilt + windY, dt, speed, climb, pos, side);
   }
   if ((placeT += dt) > 0.25) { placeT = 0; updatePlace(); }
   updateRegionDetail(agl);

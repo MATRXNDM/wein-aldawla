@@ -123,8 +123,8 @@ function updateGameFeel(dt,agl,boosting) {
       const speed = typeof flightRig!=='undefined' && flightRig ? flightRig.state.power : Math.min(1,Math.hypot(vel.f,vel.s,vel.u)/2500);
       FlightAudio.tick(speed);
     }
-    // A flying character other than the drone plays its own movement sound (flyers.js).
-    if (hum && soundOn && hum.ctx.state === 'running' && typeof flyerOwnsSound === 'function' && flyerOwnsSound()) hum.gain.gain.setTargetAtTime(0,hum.ctx.currentTime,.1);
+    // All five flyers provide their own movement effects.
+    if (hum && soundOn && hum.ctx.state === 'running' && typeof FlightAudio!=='undefined') hum.gain.gain.setTargetAtTime(0,hum.ctx.currentTime,.1);
     else if (hum && soundOn && hum.ctx.state === 'running') {
       hum.oscillator.frequency.setTargetAtTime(85+65*Math.min(1,Math.hypot(vel.f,vel.s,vel.u)/2500),hum.ctx.currentTime,.15);
       hum.gain.gain.setTargetAtTime(.025,hum.ctx.currentTime,.15);

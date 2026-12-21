@@ -7,7 +7,7 @@ const FlightAudio = (() => {
   let fxLevel=level(saved.fxLevel,55), musicLevel=level(saved.musicLevel,18);
   soundInput.id='flight-effects'; soundInput.checked=soundOn=saved.effects!==false;
   const music=document.createElement('input'), musicLabel=document.createElement('label');
-  music.id='flight-music'; music.type='checkbox'; music.checked=musicOn=saved.music!==false;
+  music.id='flight-music'; music.type='checkbox'; music.checked=musicOn=saved.music===true;
   musicLabel.append(music,' موسيقى استكشاف هادية');
   box.id='flight-audio';
   const note=document.createElement('p');
@@ -58,7 +58,8 @@ const FlightAudio = (() => {
   const target=(param,v,k=.09)=>param.setTargetAtTime(v,ctx.currentTime,k);
   function levels() {
     target(fx.gain,soundOn?fxLevel/100:0,.035);
-    target(score.gain,musicOn?musicLevel/100*(1-lastDuck):0,.22);
+    const playing=musicOn && musicLevel>0;
+    target(score.gain,playing ? musicLevel/100*(1-lastDuck) : 0,playing ? .22 : .022);
   }
   function attach(h) {
     if(!ctx) {
@@ -234,21 +235,19 @@ const FlightAudio = (() => {
     }
   }
 
-  // Original slow harmony, with soft attacks and a different upper phrase on each pass.
-  // Only a few notes are active. No long decoded music track or background timers.
-  const chords=[
-    [38,50,57,64,69],[33,52,57,62,66],[35,50,54,61,69],[31,50,57,59,66],
-    [38,45,54,64,69],[40,50,55,59,66],[31,50,57,62,71],[33,52,57,62,64]
+  // Short, separated phrases leave space for the flight sounds. No sustained bass
+  // or slightly detuned overlapping notes that beat against one another.
+  const phrases=[
+    [62,69,64,66],[61,64,69],[59,66,69,73],[55,62,59],
+    [57,64,66,69],[59,67,64],[55,62,71,69],[57,64,62]
   ];
-  function noteAt(midi,at,volume,pan,bell=false) {
-    const n=ctx.createOscillator(), a=gain(score,0), end=at+(bell?4.6:10.9);
-    n.type=bell?'triangle':'sine';
-    const hz=440*Math.pow(2,(midi-69)/12);
-    n.frequency.setValueAtTime(hz*(bell?1.001:1),at);
-    n.frequency.exponentialRampToValueAtTime(hz*(bell?1:1.0015),end);
+  function noteAt(midi,at,volume,pan) {
+    const n=ctx.createOscillator(), a=gain(score,0), end=at+2.6;
+    n.type='sine';
+    n.frequency.setValueAtTime(440*Math.pow(2,(midi-69)/12),at);
     a.gain.setValueAtTime(0,at);
-    a.gain.linearRampToValueAtTime(volume,at+(bell ? .09 : 2.35));
-    if(!bell) a.gain.setValueAtTime(volume*.86,at+5.25);
+    a.gain.linearRampToValueAtTime(volume,at+.115);
+    a.gain.exponentialRampToValueAtTime(volume*.33,at+.85);
     a.gain.exponentialRampToValueAtTime(volume*.002,end-.08);
     a.gain.linearRampToValueAtTime(0,end);
     if(ctx.createStereoPanner) {
@@ -270,17 +269,12 @@ const FlightAudio = (() => {
       lastDuck=duck;target(score.gain,musicLevel/100*(1-duck),.46);
     }
     if(nextBar>ctx.currentTime+.75)return;
-    const at=Math.max(ctx.currentTime+.04,nextBar), c=chords[bar%chords.length];
-    const variation=Math.floor(bar/chords.length)%3;
-    noteAt(c[0],at,.021,-.08);
-    noteAt(c[1],at+.34,.019,.24);
-    noteAt(c[2],at+.72,.014,-.37);
-    noteAt(c[3],at+1.04,.012,.43);
-    if(bar%4!==3) {
-      noteAt(c[(bar+variation)%3===0?4:3],at+1.8,.016,-.18,true);
-      if((bar+variation)%3===0) noteAt(c[2],at+4.35,.012,.22,true);
-    }
-    nextBar=at+[7.6,8.4,7.7,9][bar%4]; bar++;
+    const at=Math.max(ctx.currentTime+.04,nextBar), phrase=phrases[bar%phrases.length];
+    noteAt(phrase[0],at,.023,-.10);
+    noteAt(phrase[1],at+1.15,.017,.18);
+    noteAt(phrase[2],at+2.85,.019,-.14);
+    if(phrase.length>3) noteAt(phrase[3],at+4,.013,.12);
+    nextBar=at+6.9; bar++;
   }
   return {enabled,apply,attach,stop,move,cue,tick};
 })();
