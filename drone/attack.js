@@ -15,6 +15,17 @@ const AttackMode=(()=>{
   let checkAt=0,saveAt=0,ready=false,aimOffset=0;
   const mig=()=>id==='mig23';
   const active=()=>!!(record&&drone&&!document.hidden&&!photoMode&&!prefs.hideAll&&!flight&&!panelOpen()&&!$('start-cover'));
+  // Cesium 1.122 calls preRender outside its renderError handler. An exception
+  // escaping either callback disables the viewer's entire animation loop.
+  const reported=new Set();
+  function guard(fn){
+    return (...args)=>{
+      try{return fn(...args);}
+      catch(error){
+        if(!reported.has(fn)){reported.add(fn);console.warn('Attack '+fn.name,error);}
+      }
+    };
+  }
   function notice(text,seconds=3){warning=text;warnTime=clock+seconds;}
   function unavailable(){notice('ما قدرنا نحفظ الضرر. تأكّد إنّ في مساحة بالمتصفّح.',8);}
   function archive(key){
@@ -103,7 +114,7 @@ const AttackMode=(()=>{
     if(kind!=='fire')A.noise(kind==='bomb'?'bomb':'boom',f.volume,f.delay);
     if(kind==='bomb')white=Math.max(white,Math.max(.23,f.volume));
   }
-  function strike(p,kind,strength=0){
+  const strike=guard(function strike(p,kind,strength=0){
     const sortie=run||lastRun;if(!sortie)return;
     const {site,level}=sortie.hit(p,kind,strength,st,Date.now());
     focus=site;
@@ -112,13 +123,13 @@ const AttackMode=(()=>{
     feedback(point,kind);
     if(kind!=='fire')bursts.push({basis:W.frame(site),point,big:kind==='bomb',age:0});
     if(!run){record.save();showTotals();}
-  }
+  });
   function target(){
     const p=W.aim();
     if(!p){notice('وجّه الإشارة عالأرض',1.4);return null;}
     return p;
   }
-  function shoot(){
+  const shoot=guard(function shoot(){
     run.touch();
     const p=target();
     if(!mig()){
@@ -127,10 +138,11 @@ const AttackMode=(()=>{
     }else if(p){
       const start=drone.show?local(1,shots.length%2?3:-3,1):V.clone(dronePos());
       const end=W.world(p);
-      shots.push({kind:'missile',start,end,p,age:0,duration:Math.max(.11,Math.min(5,dist(start,end)/790))});
-      A.noise('missile');
+      const shot={kind:'missile',start,end,p,age:0,duration:Math.max(.11,Math.min(5,dist(start,end)/790))};
+      shots.push(shot);
+      A.missile(shot,dronePos(),viewer.camera.rightWC);
     }
-  }
+  });
   function bomb(){
     const h=W.surface(st,ground),alt=Math.max(1,st.h-h);
     const duration=Math.min(7,Math.sqrt(2*alt/9.81));
@@ -145,7 +157,7 @@ const AttackMode=(()=>{
     flares.push(packet);decoy=2.9;A.noise('flare');
     for(const m of seekers)if(!m.decoy)m.decoy=packet;
   }
-  function press(action,source){
+  const press=guard(function press(action,source){
     sync();if(!active())return;
     enableHum();
     if(action==='toggle'){if(run)finish();else enter();return;}
@@ -155,7 +167,7 @@ const AttackMode=(()=>{
     if(action==='bomb'){if(mig())bomb();return;}
     if(held.size===0){power=charge=0;shoot();pulse=mig()?.32:.47;}
     held.add(source);fire.classList.add('held');
-  }
+  });
   function lift(source){if(held.delete(source)&&!held.size)release();}
   addEventListener('keydown',e=>{
     if(e.defaultPrevented||e.altKey||e.ctrlKey||e.metaKey||e.target?.isContentEditable||
@@ -176,7 +188,7 @@ const AttackMode=(()=>{
   addEventListener('blur',release);
   function save(){release();record?.save();}
   addEventListener('pagehide',save);
-  document.addEventListener('visibilitychange',()=>{if(document.hidden){save();A.stopRadio();}});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){save();A.stopMissiles();A.stopRadio();}});
   for(const action of ['toggle','fire','bomb','flare']){
     const b=$('attack-'+action);
     b.addEventListener('pointerdown',e=>{
@@ -217,6 +229,9 @@ const AttackMode=(()=>{
       else notice('فلتّ من الصاروخ!');
     }
   }
+  const impact=guard(function impact(m){
+    strike(W.groundPoint(m.p,m.kind==='bomb'?62:12),m.kind);
+  });
   function advance(dt,pos){
     sync();if(!record)return;
     clock+=dt;
@@ -239,9 +254,12 @@ const AttackMode=(()=>{
     }
     for(let i=shots.length-1;i>=0;i--){
       const m=shots[i];
-      if((m.age+=dt)<m.duration)continue;
-      strike(W.groundPoint(m.p,m.kind==='bomb'?62:12),m.kind);
-      shots.splice(i,1);
+      m.age+=dt;
+      // Retire first. A failed height sample or effect must never replay a hit.
+      const landed=m.age>=m.duration;
+      if(landed)shots.splice(i,1);
+      if(m.kind==='missile')A.missile(m,pos,viewer.camera.rightWC);
+      if(landed)impact(m);
     }
     if(clock>=saveAt){record.save();saveAt=clock+.35;}
     const rage=run&&!mig()&&!prefs.reduceMotion?Math.max(0,Math.min(1,run.seconds*5,(2.65-run.seconds)*1.65)):0;
@@ -309,7 +327,7 @@ const AttackMode=(()=>{
     }
   }
   function draw(dt,pos){
-    if(!record){W.endFrame();return;}
+    if(!record)return;
     W.update(record,dt,focus,Date.now());
     W.burn(Date.now(),clock,pos);
     for(const s of shots){
@@ -353,7 +371,9 @@ const AttackMode=(()=>{
       }
       if(held.size&&beam)stream(mouth,beam,R.fireColor(power),power,false);
     }
-    W.endFrame();
   }
-  return {advance,draw,get record(){return record;},get current(){return run;}};
+  function drawFrame(dt,pos){
+    try{draw(dt,pos);}finally{W.endFrame();}
+  }
+  return {advance:guard(advance),draw:guard(drawFrame),get record(){return record;},get current(){return run;}};
 })();

@@ -5,20 +5,30 @@ const AttackWorld = (() => {
   const world=p=>V.fromDegrees(p.lon,p.lat,p.h);
   const frame=p=>C.Transforms.eastNorthUpToFixedFrame(world(p));
   const at=(basis,x,y,z)=>M.multiplyByPoint(basis,new V(x,y,z),new V());
+  const valid=v=>v&&Number.isFinite(v.x)&&Number.isFinite(v.y)&&Number.isFinite(v.z);
+  let sampleWarning=false;
+  function sampleFailed(error){
+    if(!sampleWarning){sampleWarning=true;console.warn('Attack surface unavailable, using fallback',error);}
+  }
   function geo(v){
     const c=C.Cartographic.fromCartesian(v);
     return {lon:C.Math.toDegrees(c.longitude),lat:C.Math.toDegrees(c.latitude),h:c.height};
   }
   function surface(p,fallback){
     const c=C.Cartographic.fromDegrees(p.lon,p.lat);
-    const h=tiles?.getHeight?.(c,scene)??scene.globe?.getHeight(c);
-    return Number.isFinite(h)&&h>=-11000&&h<=10000?h:fallback;
+    try{
+      const h=tiles?.getHeight?.(c,scene)??scene.globe?.getHeight(c);
+      if(Number.isFinite(h)&&h>=-11000&&h<=10000)return h;
+    }catch(error){sampleFailed(error);}
+    return fallback;
   }
   function aim(){
     const cam=viewer.camera, ray=new C.Ray(cam.positionWC,cam.directionWC);
     // Picking the tiles directly avoids the player model, labels and smoke.
-    const picked=tiles?.pick?.(ray,scene.frameState,new V())||scene.globe?.pick(ray,scene);
-    if(picked)return geo(picked);
+    try{
+      const picked=tiles?.pick?.(ray,scene.frameState,new V())||scene.globe?.pick(ray,scene);
+      if(valid(picked))return geo(picked);
+    }catch(error){sampleFailed(error);}
     const near=Number.isFinite(ground)?ground:0, e=C.Ellipsoid.WGS84.radii;
     let p,h=near;
     for(let i=0;i<3;i++) {
@@ -152,14 +162,19 @@ const AttackWorld = (() => {
       if(displayed.has(s))continue;
       const basis=frame(s),masks=[],wrecks=[];
       const v={site:s,r:s.r,basis,masks,wrecks,carPos:[],down};
-      if(down) {
-        for(const target of [host,globe]){
-          const item=mask(target,basis,s.r*.94);
-          if(item){masks.push(item);changedMasks.set(item.collection,{v,item});}
+      if(down){
+        try{
+          for(const target of [host,globe]){
+            const item=mask(target,basis,s.r*.94);
+            if(item){masks.push(item);changedMasks.set(item.collection,{v,item});}
+          }
+          v.bowl=crater(s,basis,masks.length>0||(!host&&!globe));
+          for(let i=0;i<s.cars;i++)wrecks.push(car(basis));
+          placeCars(v,(now-Math.max(s.birth,s.fall))/1000);
+        }catch(error){
+          // Don't leak partial cuts and primitives on every subsequent refresh.
+          dispose(v);throw error;
         }
-        v.bowl=crater(s,basis,masks.length>0||(!host&&!globe));
-        for(let i=0;i<s.cars;i++)wrecks.push(car(basis));
-        placeCars(v,(now-Math.max(s.birth,s.fall))/1000);
       }
       displayed.set(s,v);
     }
@@ -177,13 +192,17 @@ const AttackWorld = (() => {
   let sprites=null,used=0;
   const pool=[];
   function sprite(p,size,color,opacity=1,aspect=1) {
-    if(!p||size<=0||opacity<=.003)return;
+    if(!valid(p)||!(size>0)||!Number.isFinite(size)||!(opacity>.003))return;
     sprites ||= scene.primitives.add(new C.BillboardCollection({blendOption:C.BlendOption.TRANSLUCENT}));
-    const b=pool[used++] ||= sprites.add({image:flameImage(),width:8,height:8,sizeInMeters:true});
+    const b=pool[used] ||= sprites.add({image:flameImage(),width:8,height:8,sizeInMeters:true});
     b.show=true;b.position=p;b.height=Math.round(8*aspect);b.scale=size/8;
     b.color=C.Color.fromBytes(color[0],color[1],color[2],Math.round(255*Math.min(1,opacity)));
+    used++;
   }
-  function endFrame(){for(let i=used;i<pool.length&&pool[i].show;i++)pool[i].show=false;used=0;}
+  function endFrame(){
+    const firstUnused=used;used=0;
+    for(let i=firstUnused;i<pool.length&&pool[i].show;i++)pool[i].show=false;
+  }
   function burn(now,time,pos){
     for(const v of displayed.values()){
       const s=v.site, age=(now-s.last)/1000, since=(now-Math.max(s.birth,s.fall))/1000;

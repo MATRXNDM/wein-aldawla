@@ -1,11 +1,13 @@
 // The existing effects fader and compressor also own weapons, warnings and radio.
 const AttackSound = (() => {
   let live=null, breath=null, generation=0, radio=null, playing=false, next=[], dragon=false;
+  const missiles=new Map();
+  let mix=null;
   const audio=()=>FlightAudio.effects();
   const lineURL=k=>'audio/radio/'+k+'.mp3';
   function stopRadio(){
     generation++;next=[];playing=false;
-    if(radio){radio.onended=null;radio.stop();radio=null;}
+    if(radio){const src=radio;radio=null;src.onended=null;src.stop();}
   }
   async function pump(){
     if(playing||!next.length)return;
@@ -38,27 +40,111 @@ const AttackSound = (() => {
     if(dragon)roar(true);else report('open');
   }
   function stop(){
-    stopRadio();FlightAudio.combat(false);
+    stopMissiles();stopRadio();FlightAudio.combat(false);
     if(live)live.endVoice();
     live=null;breath=null;
   }
+  function weapons(a){
+    if(!mix){
+      // Round off coincident launches and blasts before the shared compressor.
+      // Keep low signals at unity and leave the player's effects fader in control.
+      const soft=a.ctx.createWaveShaper();
+      soft.curve=Float32Array.from({length:1025},(_,i)=>1.25*Math.tanh(6*(i/512-1)/1.25));
+      soft.connect(a.fx);mix=a.gain(soft,1/6);
+    }
+    return mix;
+  }
   function bus(a){
-    if(!live)live=a.voice(a.fx);
+    if(!live)live=a.voice(dragon?a.fx:weapons(a));
     const v=live;
     if(!v.endVoice)v.endVoice=()=>a.end(v);
     return v;
+  }
+  // Each motor runs on the projectile's clock. Looping avoids a gap on a long
+  // flight, even when rendering is slower than the audio clock.
+  function endMissile(m){
+    const f=missiles.get(m);
+    if(f){missiles.delete(m);f.a.end(f.v);}
+  }
+  function stopMissiles(){for(const m of missiles.keys())endMissile(m);}
+  function motor(m,listener,right){
+    let f=missiles.get(m);
+    if(m.age>=m.duration||(!f&&m.age>0))return endMissile(m);
+    if(f&&m.age<f.next)return;
+    const a=audio();if(!a)return endMissile(m);
+    if(!f){
+      // A five-second shot at normal cadence can overlap 15 others.
+      if(missiles.size>=16)endMissile(missiles.keys().next().value);
+      const v=a.voice(weapons(a)),air=a.airBuffer();
+      f={a,v};
+      missiles.set(m,f);
+      f.roar=a.layer(v,air,480);f.rush=a.layer(v,air,2100,'bandpass');
+      a.swell(v,air,1.15,5300,1,.008,.22);
+    }
+    f.next=m.age+.035;
+    const u=m.age/m.duration,dx=m.end.x-m.start.x,dy=m.end.y-m.start.y,dz=m.end.z-m.start.z;
+    const x=m.start.x+dx*u-listener.x,y=m.start.y+dy*u-listener.y,z=m.start.z+dz*u-listener.z;
+    const distance=Math.max(1,Math.hypot(x,y,z)),near=1/Math.sqrt(1+distance/480);
+    const radial=(dx*x+dy*y+dz*z)/(distance*m.duration);
+    const pitch=1-.22*Math.tanh(radial/650)+.21*Math.exp(-m.age*5);
+    const sweep=near*pitch*(1+.065*Math.sin(m.age*19));
+    const set=(param,value)=>a.target(param,value,.032);
+    set(f.roar.volume,2.45*near);set(f.rush.volume,1.12*near);
+    set(f.roar.fl.frequency,160+370*sweep);set(f.rush.fl.frequency,560+1850*sweep);
+    set(f.rush.src.playbackRate,pitch);
+    if(f.v.pan&&right)set(f.v.pan.pan,.9*(x*right.x+y*right.y+z*right.z)/distance);
+  }
+  let motorWarning=false;
+  function missile(m,listener,right){
+    try{motor(m,listener,right);}
+    catch(error){
+      endMissile(m);
+      if(!motorWarning){motorWarning=true;console.warn('Missile audio unavailable',error);}
+    }
+  }
+  function bombBlast(a,v,volume,delay){
+    const at=a.ctx.currentTime+delay,air=a.airBuffer();
+    const blast=a.gain(v.input,volume);
+    // A steep pressure front falls into sub-bass. Its second harmonic carries
+    // the impact on small speakers that can't reproduce the fundamental.
+    for(const harmonic of [1,2]){
+      const osc=a.track(v,a.ctx.createOscillator()),g=a.gain(blast,0);
+      osc.frequency.setValueAtTime(136*harmonic,at);
+      osc.frequency.exponentialRampToValueAtTime(51*harmonic,at+.11);
+      osc.frequency.exponentialRampToValueAtTime(31*harmonic,at+1.3);
+      g.gain.setValueAtTime(0,at);
+      g.gain.linearRampToValueAtTime(harmonic===1?.96:.32,at+.012);
+      g.gain.exponentialRampToValueAtTime(.001,at+(harmonic===1?1.75:.94));
+      osc.connect(g);osc.start(at);osc.stop(at+1.8);
+    }
+    // Different playback rates decorrelate the reflections and stretch the
+    // shared 2.9 s recording of white noise into a rolling five-second tail.
+    function wash(offset,level,cutoff,endHz,rate,rise,decay){
+      const t=at+offset,src=a.track(v,a.ctx.createBufferSource()),g=a.gain(blast,0);
+      const filter=a.filter(g,cutoff);
+      filter.frequency.setValueAtTime(cutoff,t);
+      filter.frequency.exponentialRampToValueAtTime(endHz,t+decay);
+      g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(level,t+rise);
+      g.gain.setTargetAtTime(0,t+rise,decay);
+      src.buffer=air;src.playbackRate.value=rate;src.connect(filter);
+      src.start(t);src.stop(t+rise+decay*6);
+    }
+    wash(0,1.75,6200,850,1,.004,.075);
+    wash(.013,3.8,1350,210,.94,.028,.29);
+    wash(.17,2.2,850,150,.81,.045,.45);
+    wash(.04,5.1,185,82,.49,.095,.88);
+    wash(.57,3.2,140,56,.56,.21,.71);
   }
   function noise(kind,volume=1,delay=0,duration=0) {
     const a=audio();if(!a)return;
     const v=bus(a),hiss=(vol,hz,len,attack=.01,offset=0)=>a.swell(v,a.airBuffer(),vol*volume,hz,1,attack,len,0,delay+offset);
     const note=(from,to,vol,len,off=0)=>a.tone(v,from,to,vol*volume,delay+off,len);
-    if(kind==='missile'){hiss(.47,2400,.55);note(360,60,.105,.33);}
+    if(kind==='bomb')return bombBlast(a,v,volume,delay);
     if(kind==='flare'){hiss(.25,4400,.33);hiss(.22,3600,.36,.01,.08);}
     if(kind==='whistle'){note(1450,230,.077,duration);note(1080,340,.035,duration*.98);}
-    if(kind==='boom'||kind==='bomb'){
-      const big=kind==='bomb';
-      note(big?100:150,33,.6,big?2.4:1.3);hiss(.91,3100,.21);
-      hiss(1.7,big?290:490,big?2.75:1.62,.049);hiss(.52,710,1,.04,.13);
+    if(kind==='boom'){
+      note(150,33,.6,1.3);hiss(.91,3100,.21);
+      hiss(1.7,490,1.62,.049);hiss(.52,710,1,.04,.13);
     }
     if(kind==='alarm'){
       for(let i=0;i<5;i++)note(i%2?680:990,i%2?590:900,.085,.31,i*.24);
@@ -95,5 +181,5 @@ const AttackSound = (() => {
     a.target(breath.wind.fl.frequency,650+power*1500);
     if(breath.growl)a.target(breath.growl.volume,.125+.36*power);
   }
-  return {start,stop,report,noise,roar,flame,stopRadio};
+  return {start,stop,report,noise,roar,flame,stopRadio,missile,stopMissiles};
 })();
