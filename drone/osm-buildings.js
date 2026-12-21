@@ -64,6 +64,7 @@ async function buildTile(x,y,rec){
   if(!grid||rec.dropped){rec.state=rec.dropped?'dropped':'noground';if(!rec.dropped)loaded.delete(x+'/'+y);return;}   // retried later
   const withParts=new Set(), inst=[];
   const parts=vt.layers.building_part, bl=vt.layers.building;
+  rec.centers=[];
   if(parts)for(let i=0;i<parts.length;i++)withParts.add(parts.feature(i).properties.building_id);
   const add=(f,isPart)=>{
     const p=f.properties;if(p.is_underground)return;
@@ -76,10 +77,13 @@ async function buildTile(x,y,rec){
       const g0=Math.min(...outer.filter((_,k)=>k%3===0).map(c=>grid.at(c[0],c[1])));
       const hierarchy=new Cesium.PolygonHierarchy(Cesium.Cartesian3.fromDegreesArray(outer.flat()),
         rings.slice(1).map(h=>new Cesium.PolygonHierarchy(Cesium.Cartesian3.fromDegreesArray(h.flat()))));
-      inst.push(new Cesium.GeometryInstance({
+      const center=outer.slice(1).reduce((s,p)=>[s[0]+p[0],s[1]+p[1]],[0,0]);
+      rec.centers.push({lon:center[0]/(outer.length-1),lat:center[1]/(outer.length-1)});
+      inst.push(new Cesium.GeometryInstance({id:inst.length,
         geometry:new Cesium.PolygonGeometry({polygonHierarchy:hierarchy,height:g0+bottom-(bottom?0:4),extrudedHeight:g0+top,
           vertexFormat:Cesium.PerInstanceColorAppearance.VERTEX_FORMAT}),
-        attributes:{color:Cesium.ColorGeometryInstanceAttribute.fromColor(colorOf(p))}}));
+        attributes:{show:new Cesium.ShowGeometryInstanceAttribute(true),
+          color:Cesium.ColorGeometryInstanceAttribute.fromColor(colorOf(p))}}));
     }
   };
   if(bl)for(let i=0;i<bl.length;i++)add(bl.feature(i),false);
@@ -98,6 +102,26 @@ async function tick(){
   const on=shown();
   if(on!==wasShown){wasShown=on;for(const r of loaded.values())if(r.primitive)r.primitive.show=on;}
   if(!on)return;
+  // The optional Overture buildings are separate primitives, outside Google's clip mask.
+  const damage=typeof AttackMode!=='undefined'&&AttackMode.record;
+  for(const rec of loaded.values()){
+    if(!rec.primitive?.ready||!rec.centers)continue;
+    const now=Date.now();
+    if(rec.pilot===damage&&rec.version===damage?.revision&&now<rec.nextFall)continue;
+    if(!damage?.sites.length&&!rec.damaged)continue;
+    rec.pilot=damage;rec.version=damage?.revision;rec.nextFall=Infinity;
+    const hidden=new Set(),previous=rec.damaged||new Set();
+    const sites=damage?.nearby(st,7000)||[];
+    for(const site of sites){
+      if(!AttackRules.collapsed(site,now)){rec.nextFall=Math.min(rec.nextFall,site.fall);continue;}
+      rec.centers.forEach((p,i)=>{if(AttackRules.distance(site,p)<site.r)hidden.add(i);});
+    }
+    for(const i of new Set([...previous,...hidden]))if(hidden.has(i)!==previous.has(i)){
+      const attr=rec.primitive.getGeometryInstanceAttributes(i);
+      if(attr)attr.show=Cesium.ShowGeometryInstanceAttribute.toValue(!hidden.has(i));
+    }
+    rec.damaged=hidden;
+  }
   const cx=tileX(st.lon),cy=tileY(st.lat),want=new Set();
   for(let dy=-RADIUS;dy<=RADIUS;dy++)for(let dx=-RADIUS;dx<=RADIUS;dx++)want.add((cx+dx)+'/'+(cy+dy));
   for(const k of [...loaded.keys()])if(!want.has(k)){const [x,y]=k.split('/').map(Number);if(Math.max(Math.abs(x-cx),Math.abs(y-cy))>RADIUS+1)drop(k);}

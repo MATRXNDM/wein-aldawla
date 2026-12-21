@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="ar" dir="rtl"><head><meta name="game-version" content="20261221041244"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="درون"><meta name="theme-color" content="#141816">
+<html lang="ar" dir="rtl"><head><meta name="game-version" content="20261221091114"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="درون"><meta name="theme-color" content="#141816">
 <title>درون فوق الدول</title>
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <script src="https://cdn.jsdelivr.net/npm/cesium@1.122.0/Build/Cesium/Cesium.js"></script>
 <link href="https://cdn.jsdelivr.net/npm/cesium@1.122.0/Build/Cesium/Widgets/widgets.css" rel="stylesheet">
-<script src="token.js?v=20261221041244"></script>
+<script src="token.js?v=20261221091114"></script>
 <style>
 html,body,#c{margin:0;height:100%;overflow:hidden;font-family:system-ui,"Segoe UI",Tahoma,sans-serif;background:#000}
 .box{position:absolute;background:rgba(18,26,38,.78);color:#fff;border:1px solid #ffffff26;border-radius:12px;box-shadow:0 4px 18px #0003}
@@ -72,7 +72,7 @@ body.dev-tablet #joystick{width:150px;height:150px;bottom:64px;left:30px}body.de
 .plabel.clickable{font-family:inherit;line-height:normal}
 #visits{left:14px;bottom:292px;padding:8px 10px;font-size:12px;pointer-events:none}
 #reg-card{max-height:45vh;overflow:auto;pointer-events:auto}
-</style><link rel="stylesheet" href="polish.css?v=20261221041244"><link rel="stylesheet" href="flight-fonts.css?v=20261221041244"><link rel="stylesheet" href="flight-interface.css?v=20261221041244"></head>
+</style><link rel="stylesheet" href="polish.css?v=20261221091114"><link rel="stylesheet" href="flight-fonts.css?v=20261221091114"><link rel="stylesheet" href="flight-interface.css?v=20261221091114"><link rel="stylesheet" href="attack.css?v=20261221091114"></head>
 <body><div id="c"></div>
 <div id="loading" role="status"><div class="intro"><b>درون</b><small>عم نجهّز الخريطة…</small><i aria-hidden="true"></i></div></div>
 <div id="place" class="box">…</div><div id="toast" class="box"></div>
@@ -85,6 +85,7 @@ body.dev-tablet #joystick{width:150px;height:150px;bottom:64px;left:30px}body.de
 <section id="facility-panel" class="box panel" hidden role="dialog" aria-modal="true" aria-label="معلومات المكان"><button data-close>سكّر</button><div id="facility-content"></div></section>
 <aside id="reg-card" class="box" hidden></aside>
 <section id="help-panel" class="box panel" hidden role="dialog" aria-modal="true" aria-label="كيف بتطير؟"><h2>كيف بتطير؟</h2><button data-close>فهمت، سكّر</button>
+<p>مع التنين والميغ، <bdi>F</bdi> أو زرّ ⚔️ فوق بيشغّل وضع القتال وبيطفّيه، وما في إطلاق إلا وهو شغّال. زرّ الماوس اليمين بيطلق؛ ضلّ ضاغط لتقوّي النار أو لتتابع الصواريخ. <bdi>Space</bdi> بيضل للطلوع. مع الميغ، <bdi>Q</bdi> للقنبلة و<bdi>B</bdi> للشعلات اللي بتضلّل الصواريخ. على الجوال والآيباد في أزرار إطلاق عالشاشة.</p>
 <p><bdi>W / S</bdi> لقدّام وورا، و<bdi>A / D</bdi> لليسار واليمين. فيك كمان تستخدم أسهم الكيبورد. <bdi>Space</bdi> للطلوع و<bdi>Shift</bdi> للنزول. دعستين سريعتين مع تثبيت التانية على نفس زر الحركة بيعطوك ضعف السرعة. ٣ دعسات مع تثبيت التالتة بيعطوك ٦ أضعاف السرعة الأفقية أو ٥ أضعاف سرعة الطلوع والنزول. التسريع بيخلص لما تترك الزر. لما تترك أزرار الحركة الدرون بيهدّي لحد ما يوقف.</p>
 <p>اضغط عالمنظر وحرّك الماوس لتلفّ وتتطلّع. Esc بيفكّ الماوس وبيسكّر اللوحات. عجلة الماوس بتقرّب وبتبعّد الكاميرا، والمسافة بتنحفظ.</p>
 <p>C أو زر «الكاميرا»: بدّل بين ورا الدرون، خريطة من فوق، ومن عين الدرون. بمنظر عين الدرون الموديل بيختفي، والعجلة بتأثّر عالمنظرين التانيين.</p>
@@ -125,22 +126,41 @@ body.dev-tablet #joystick{width:150px;height:150px;bottom:64px;left:30px}body.de
   أصوات الشخصيات (CC0 أو ملك عام) تشمل صرخة النسر من US National Park Service عبر Wikimedia Commons، وDragon Roar من qubodup وMini Quadcopter Flying Loop من simeonradivoev عبر Freesound.<br>
   مؤثّرات الطيران من Freesound بترخيص CC0، قصّيناها ومزجناها للعبة. رفرفة الجناح <a href="https://freesound.org/people/tommy_mooney/sounds/386706/" target="_blank" rel="noopener">tommy_mooney</a> و<a href="https://freesound.org/people/csaszi/sounds/528250/" target="_blank" rel="noopener">csaszi</a>، والمحرّك <a href="https://freesound.org/people/qubodup/sounds/205581/" target="_blank" rel="noopener">qubodup</a> و<a href="https://freesound.org/people/Sandermotions/sounds/275990/" target="_blank" rel="noopener">Sandermotions</a>. الموسيقى تأليف خاص باللعبة.<br>
 </div>
-<script src="geo-data.js?v=20261221041244"></script>
-<script src="map-frame.js?v=20261221041244"></script>
-<script src="polish.js?v=20261221041244"></script>
-<script src="core.js?v=20261221041244"></script><script src="regions-runtime.js?v=20261221041244"></script><script src="country-picker.js?v=20261221041244"></script><script src="countries-ui.js?v=20261221041244"></script><script src="performance.js?v=20261221041244"></script><script src="flight-ui.js?v=20261221041244"></script><script src="usability.js?v=20261221041244"></script><script src="visit-info.js?v=20261221041244"></script><script src="game-feel.js?v=20261221041244"></script><script src="places.js?v=20261221041244"></script><script src="local-models.js?v=20261221041244"></script>
-<script src="explore.js?v=20261221041244"></script>
-<script src="comfort.js?v=20261221041244"></script>
-<script src="richer-flight.js?v=20261221041244"></script>
-<script src="selection-ui.js?v=20261221041244"></script>
-<script src="countries-lazy.js?v=20261221041244"></script>
-<script src="osm-buildings.js?v=20261221041244"></script>
-<script src="find-ui.js?v=20261221041244"></script>
-<script src="flight.js?v=20261221041244"></script>
-<script src="screen-parts.js?v=20261221041244"></script>
-<script src="flyer-motion.js?v=20261221041244"></script>
-<script src="flight-audio.js?v=20261221041244"></script>
-<script src="flyers.js?v=20261221041244"></script>
+<div id="attack-hud" hidden>
+  <div id="attack-reticle" aria-hidden="true"><i></i></div>
+  <div id="attack-tint" aria-hidden="true"></div>
+  <div id="attack-status" role="status" hidden></div>
+  <div id="attack-controls">
+    <button id="attack-toggle" aria-pressed="false" title="وضع القتال — F">⚔️</button>
+    <button id="attack-fire" title="ضلّ ضاغط لتطلق — زر الماوس اليمين"><span>إطلاق</span><kbd>🖱️</kbd></button>
+    <button id="attack-bomb" title="نزّل قنبلة — Q">قنبلة <kbd>Q</kbd></button>
+    <button id="attack-flare" title="ضلّل الصاروخ — B">شعلات <kbd>B</kbd></button>
+  </div>
+</div>
+<section class="panel box" id="attack-results" role="dialog" aria-modal="true" aria-labelledby="attack-heading" hidden>
+  <h2 id="attack-heading">خلص الهجوم</h2><button data-close>سكّر</button>
+  <div id="attack-totals"></div><button id="attack-resume">كمّل طيران</button>
+</section>
+<script src="geo-data.js?v=20261221091114"></script>
+<script src="map-frame.js?v=20261221091114"></script>
+<script src="polish.js?v=20261221091114"></script>
+<script src="core.js?v=20261221091114"></script><script src="regions-runtime.js?v=20261221091114"></script><script src="country-picker.js?v=20261221091114"></script><script src="countries-ui.js?v=20261221091114"></script><script src="performance.js?v=20261221091114"></script><script src="flight-ui.js?v=20261221091114"></script><script src="usability.js?v=20261221091114"></script><script src="visit-info.js?v=20261221091114"></script><script src="game-feel.js?v=20261221091114"></script><script src="places.js?v=20261221091114"></script><script src="local-models.js?v=20261221091114"></script>
+<script src="explore.js?v=20261221091114"></script>
+<script src="comfort.js?v=20261221091114"></script>
+<script src="richer-flight.js?v=20261221091114"></script>
+<script src="selection-ui.js?v=20261221091114"></script>
+<script src="countries-lazy.js?v=20261221091114"></script>
+<script src="osm-buildings.js?v=20261221091114"></script>
+<script src="find-ui.js?v=20261221091114"></script>
+<script src="flight.js?v=20261221091114"></script>
+<script src="screen-parts.js?v=20261221091114"></script>
+<script src="flyer-motion.js?v=20261221091114"></script>
+<script src="flight-audio.js?v=20261221091114"></script>
+<script src="flyers.js?v=20261221091114"></script>
+<script src="attack-state.js?v=20261221091114"></script>
+<script src="attack-sound.js?v=20261221091114"></script>
+<script src="attack-world.js?v=20261221091114"></script>
+<script src="attack.js?v=20261221091114"></script>
 <script src="../home.js"></script>
-<script src="flight-interface.js?v=20261221041244"></script>
-<script src="update-check.js?v=20261221041244"></script></body></html>
+<script src="flight-interface.js?v=20261221091114"></script>
+<script src="update-check.js?v=20261221091114"></script></body></html>

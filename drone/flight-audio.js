@@ -51,6 +51,7 @@ const FlightAudio = (() => {
   }
   for (const type of ['click','pointerdown','keydown','touchend']) addEventListener(type,unlock,{capture:true,passive:true});
 
+  let inCombat=false;
   let ctx=null, fx, score, noise=null, live=null, currentCue=null, cueId=0, nextBar=0, bar=0, lastDuck=0;
   const samples=new Map(), notes=new Set();
   const jetURL='flyers/sounds/turbine.mp3', wingURL='flyers/sounds/wingbeats.mp3';
@@ -58,7 +59,7 @@ const FlightAudio = (() => {
   const target=(param,v,k=.09)=>param.setTargetAtTime(v,ctx.currentTime,k);
   function levels() {
     target(fx.gain,soundOn?fxLevel/100:0,.035);
-    const playing=musicOn && musicLevel>0;
+    const playing=!inCombat && musicOn && musicLevel>0;
     target(score.gain,playing ? musicLevel/100*(1-lastDuck) : 0,playing ? .22 : .022);
   }
   function attach(h) {
@@ -263,7 +264,7 @@ const FlightAudio = (() => {
     nextBar=0;bar=0;
   }
   function tick(speed) {
-    if(!ctx || ctx.state!=='running'||!musicOn||!musicLevel||document.hidden)return;
+    if(inCombat||!ctx || ctx.state!=='running'||!musicOn||!musicLevel||document.hidden)return;
     const duck=Math.min(.36,speed*.31);
     if(Math.abs(duck-lastDuck)>.025) {
       lastDuck=duck;target(score.gain,musicLevel/100*(1-duck),.46);
@@ -276,5 +277,14 @@ const FlightAudio = (() => {
     if(phrase.length>3) noteAt(phrase[3],at+4,.013,.12);
     nextBar=at+6.9; bar++;
   }
-  return {enabled,apply,attach,stop,move,cue,tick};
+  function combat(active) {
+    inCombat=active;
+    if(active)stopMusic();
+    if(ctx)levels();
+  }
+  function effects() {
+    if(!ctx || !soundOn || !fxLevel || document.hidden)return null;
+    return {ctx,fx,level:fxLevel/100,gain,target,sample,airBuffer,filter,voice,end,track,swell,tone,layer};
+  }
+  return {enabled,apply,attach,stop,move,cue,tick,combat,effects};
 })();

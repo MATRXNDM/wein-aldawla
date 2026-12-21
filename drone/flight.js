@@ -137,7 +137,7 @@ scene.preRender.addEventListener(() => {
   const fwd = touch.f * moveBoost + horizontalAmount('KeyW','ArrowUp') - horizontalAmount('KeyS','ArrowDown');
   const side = touch.s * moveBoost + horizontalAmount('KeyD','ArrowRight') - horizontalAmount('KeyA','ArrowLeft');
   const descent = Math.max(movementAmount('ShiftLeft',5),movementAmount('ShiftRight',5));
-  const up = movementAmount('Space',5) - descent + movementAmount('TouchRise',5) - movementAmount('TouchFall',5);
+  const up = Math.max(movementAmount('Space',5),movementAmount('KeyE',5)) - descent + movementAmount('TouchRise',5) - movementAmount('TouchFall',5);
   const agl = Math.max(20, st.h - ground);
   const speed = 2 * Math.min(15000, 40 + agl * 0.55) * prefs.speed; // Double the entire base curve, including its high-altitude cap.
   const climb = Math.max(60, agl * 0.9) * prefs.speed;
@@ -187,6 +187,7 @@ scene.preRender.addEventListener(() => {
   const pos = dronePos();
   // Use this frame’s camera and visibility for scaling, anchoring and attached jets.
   updateCamera(pos, agl, dt);
+  if (typeof AttackMode!=='undefined') AttackMode.advance(dt,pos);
   updateRichVisuals(dt);
 
   hoverTime += dt;
@@ -196,6 +197,7 @@ scene.preRender.addEventListener(() => {
     const modelPos = Cesium.Cartesian3.fromDegrees(st.lon,st.lat,st.h + Math.sin(hoverTime*2.4)*hoverAmount,undefined,scratch.modelPosition);
     poseFlyer(modelPos, roll + windX, pitchTilt + windY, dt, speed, climb, pos, side);
   }
+  if (typeof AttackMode!=='undefined') AttackMode.draw(dt,pos);
   if ((placeT += dt) > 0.25) { placeT = 0; updatePlace(); }
   updateRegionDetail(agl);
   updateRegionVisibility(now);

@@ -463,6 +463,7 @@ function createFlightRig(model, f, size, seed) {
     flex('Head',headPitch+.68*g.pitch+(eagle ? 0 : g.nod),-head*sin+g.tilt*cos,yaw,.12+.04*Math.abs(s.lead));
   }
   function dragon(s) {
+    const rage=s.rage||0, shake=s.time;
     const turn=s.turnLag*s.detail, dive=Math.max(0,-s.lift), up=Math.max(0,s.lift);
     const wave=Math.cos((s.phase-.30)*Math.PI*2);
     const fast=s.fast, glide=s.glide;
@@ -484,20 +485,22 @@ function createFlightRig(model, f, size, seed) {
       // Braking opens the tuck before speed falls. Keep the smaller in-flight
       // sway until the airspeed actually drops, especially on short knee arcs.
       const swing=1-Math.max(.49*s.forward,.7*glide);
-      articulate(hind,0,'Hind_Thigh'+suffix,legAngle(tuck,-44,16)+.128*swing*hind.upper,sign*.10*turn+.045*hind.out);
+      const kick=sign===1?12.3:9.1, claw=sign===1?8.6:13.2;
+      articulate(hind,0,'Hind_Thigh'+suffix,legAngle(tuck,-44,16)+.128*swing*hind.upper+rage*.49*Math.sin(kick*shake+sign),sign*.10*turn+.045*hind.out);
       // The knee's entire tuck is only six degrees. Leave room for it
       // to extend visibly even when the swing opposes braking.
-      articulate(hind,1,'Hind_Shin'+suffix,legAngle(tuck,-24,-18)-(.112-.042*Math.max(0,s.forward))*swing*hind.lower);
+      articulate(hind,1,'Hind_Shin'+suffix,legAngle(tuck,-24,-18)-(.112-.042*Math.max(0,s.forward))*swing*hind.lower-rage*.28*Math.sin(kick*(shake-.085)+sign));
       articulate(hind,2,'Hind_Ankle'+suffix,.107*swing*hind.end);
       articulate(hind,3,'Hind_Foot'+suffix,legAngle(tuck,-39,32)+.099*swing*hind.tip);
       // The front elbows bend the other way. Fold the shins back against
       // the upper legs and curl the claws under the chest.
-      articulate(fore,0,'Fore_Thigh'+suffix,legAngle(tuck,-42,-8)+.115*swing*fore.upper,sign*.12*turn+.042*fore.out,sign*.08*turn);
-      articulate(fore,1,'Fore_Shin'+suffix,legAngle(tuck,53,-24)-.122*swing*fore.lower);
+      articulate(fore,0,'Fore_Thigh'+suffix,legAngle(tuck,-42,-8)+.115*swing*fore.upper+rage*.44*Math.cos(claw*shake),sign*.12*turn+.042*fore.out,sign*.08*turn);
+      articulate(fore,1,'Fore_Shin'+suffix,legAngle(tuck,53,-24)-.122*swing*fore.lower-rage*.33*Math.cos(claw*(shake-.077)));
       articulate(fore,2,'Fore_Ankle'+suffix,.098*swing*fore.end);
       articulate(fore,3,'Fore_Foot'+suffix,legAngle(tuck,-47,80)+.118*swing*fore.tip);
     }
-    scan(s,-.10*s.lift*s.detail,-.10*s.lead*s.detail,-.07*s.lift*s.detail,-.075*s.lead*s.detail);
+    scan(s,-.10*s.lift*s.detail-rage*.42,-.10*s.lead*s.detail+rage*.32*Math.sin(10*shake),
+      -.07*s.lift*s.detail-rage*(.35+.19*Math.cos(14*shake)),-.075*s.lead*s.detail+rage*.42*Math.sin(10*shake-.6));
     const tail=s.tail*s.detail;
     const sway=s.detail*(1-.65*tuck)*(1-s.load), t=1.67*s.time;
     flex('Tail1',-.10*s.lift*s.detail,0,-.075*turn+.036*sway*Math.sin(t));
@@ -595,10 +598,15 @@ function createFlightRig(model, f, size, seed) {
     const distance=Math.max(4,3*(cam.frustum.near||1),Math.min(55,range));
     C3.multiplyByScalar(cam.directionWC,distance,offset);
     C3.add(cam.positionWC,offset,origin);
+    if(s.aimOffset) {
+      C3.multiplyByScalar(cam.upWC,-s.aimOffset*distance*Math.tan(cam.frustum.fovy*.5),offset);
+      C3.add(origin,offset,origin);
+    }
     const scale=FlyerMotion.scale(s,distance,cam.frustum.fovy||1,canvas.clientWidth||1,canvas.clientHeight||1);
     model.scale=scale;
     attitude.heading=st.heading+f.yaw+s.yaw.x;
     attitude.pitch=soldier ? 0 : s.pitch.x; attitude.roll=s.roll.x;
+    if(s.rage){attitude.roll+=s.rage*.19*Math.sin(s.time*16);attitude.pitch+=s.rage*(.16+.08*Math.cos(s.time*12));}
     Cesium.Transforms.headingPitchRollToFixedFrame(origin,attitude,undefined,undefined,frame);
     // Bank around the flight direction even when the soldier lies flat.
     // Cesium's default Euler order would twist him around his downward-facing nose.
