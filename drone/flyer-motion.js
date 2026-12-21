@@ -210,13 +210,18 @@ function createFlightRig(model, f, size) {
     j.yaw=(j.yaw||0)*(1-k)+yaw*k;
     bend(name,j.pitch,j.roll,j.yaw);
   }
+  // Forward saturates in first gear. Start lowering the legs as soon as boost
+  // decelerates, even while forward is still 1. flex smooths each joint.
+  const legTuck=s=>Math.max(0,s.forward)*(1-.8*s.brake);
+  // Signed local X offsets in degrees, added to the GLB pose (positive swings aft).
+  const legAngle=(tuck,hover,flight)=>(hover+(flight-hover)*tuck)*Math.PI/180;
   const packSpace=new M4(), packPoint=new C3(), packBase=soldier&&model.getNode('Pilot_Pack')?.originalMatrix;
   const pelvis=soldier&&model.getNode('Hips')?.originalMatrix;
   function pilot(s) {
     const drive=Math.max(0,s.forward)*s.detail, load=s.turnLag*s.detail, lift=s.lift*s.detail;
     const fast=s.fast*drive, brake=s.brake*s.detail;
     const reach=limit(.9*drive+.5*brake-.25*lift+.12*s.accel*s.detail,-.4,1.4);
-    const trail=limit(-.6*drive+.4*brake-.2*lift,-.9,.30);
+    const tuck=legTuck(s);
     bend('Spine',.06*drive-.07*brake,.07*load,-.065*load);
     bend('Chest',.075*drive-.08*lift,-.08*load,-.13*load);
     flex('Neck',.34*s.pitch.x,-.20*s.roll.x*s.detail,-.035*load);
@@ -227,10 +232,11 @@ function createFlightRig(model, f, size) {
       flex('UpperArm'+suffix,.29+.64*reach-.24*inside,-sign*spread,sign*(.15*drive-.18*inside));
       flex('LowerArm'+suffix,-.49+.5*drive+.3*brake-.17*inside,sign*(.08+.15*inside));
       flex('Hand'+suffix,-.09+.15*drive+.10*brake,sign*(.15*inside-.1*fast),sign*(.16-.28*drive));
-      // Positive local X swings a hanging leg aft. The body already pitches forward at speed.
-      flex('UpperLeg'+suffix,-.10-.42*trail,sign*(.055-.03*fast)+.08*load);
-      flex('LowerLeg'+suffix,.19-.46*limit(-.8*drive+.5*brake,-1.2,.1)-.21*fast+.08*inside);
-      flex('Foot'+suffix,.14+.25*drive-.15*brake+.16*fast);
+      // The torso pitches from 36 to 59 degrees in boost. Ease off at the hip
+      // and straighten the knee so the boots still trail below the pack.
+      flex('UpperLeg'+suffix,legAngle(tuck,-8,25-9*s.fast),sign*(.055-.03*fast)+.08*load);
+      flex('LowerLeg'+suffix,legAngle(tuck,17,3)+.08*inside);
+      flex('Foot'+suffix,legAngle(tuck,5,26));
     }
     if(packBase && pelvis) {
       M4.multiply(pelvis,joints.get('Spine').pose,packSpace);
@@ -242,10 +248,7 @@ function createFlightRig(model, f, size) {
     const turn=s.turnLag*s.detail, dive=Math.max(0,-s.lift), up=Math.max(0,s.lift);
     const wave=Math.cos((s.phase-.30)*Math.PI*2);
     const fast=s.fast, glide=s.glide;
-    const fwd=Math.max(0,s.forward), br=s.brake, ph=Math.sin(2*Math.PI*s.phase)*(1-.7*glide);
-    // Fly already folds the hind legs. Scale the additional tuck to leave room under the hips.
-    const hind=limit(-.55*fwd+.35*br-.25*s.lift+.05*ph,-.90,.35);
-    const fore=limit(-.35*fwd+.25*br-.15*s.lift,-.60,.30);
+    const tuck=legTuck(s);
     for (const sign of [-1,1]) {
       const suffix=sign===1?'_L':'_R';
       const inside=Math.max(0,-turn*sign), outside=Math.max(0,turn*sign);
@@ -256,12 +259,16 @@ function createFlightRig(model, f, size) {
       bend('Wing_Arm'+suffix,.045*turn,sign*trim,sign*sweep);
       bend('Wing_Fore'+suffix,-.055*up*s.detail,sign*(.48*trim+.035*turn),sign*(.36*sweep-.09*outside));
       bend('Wing_Hand'+suffix,.05*turn,sign*(.085*outside-.08*inside),sign*(.13*inside+.12*fast*s.detail));
-      flex('Hind_Thigh'+suffix,-.28*hind*s.detail,sign*.10*turn);
-      flex('Hind_Shin'+suffix,-.26*limit(-.85*fwd+.55*br+.06*ph,-1.30,.20)*s.detail);
-      flex('Hind_Foot'+suffix,-(.30*fwd-.20*br)*s.detail);
-      flex('Fore_Thigh'+suffix,-.66*fore*s.detail,sign*.12*turn,sign*.08*turn);
-      flex('Fore_Shin'+suffix,-.66*limit(-.55*fwd+.30*br-.05*ph,-.95,.15)*s.detail);
-      flex('Fore_Foot'+suffix,-(.20*fwd-.15*br)*s.detail);
+      // Fly already sweeps the hind leg aft. Unwind it at hover, then sweep
+      // the thigh through 60 degrees and keep the hock below the tail.
+      flex('Hind_Thigh'+suffix,legAngle(tuck,-44,16),sign*.10*turn);
+      flex('Hind_Shin'+suffix,legAngle(tuck,-24,-18));
+      flex('Hind_Foot'+suffix,legAngle(tuck,-39,32));
+      // The front elbows bend the other way. Fold the shins back against
+      // the upper legs and curl the claws under the chest.
+      flex('Fore_Thigh'+suffix,legAngle(tuck,-42,-8),sign*.12*turn,sign*.08*turn);
+      flex('Fore_Shin'+suffix,legAngle(tuck,53,-24));
+      flex('Fore_Foot'+suffix,legAngle(tuck,-47,80));
     }
     flex('Neck1',-.10*s.lift*s.detail,-.07*turn,-.10*s.lead*s.detail);
     flex('Head',-.07*s.lift*s.detail,-.09*turn,-.075*s.lead*s.detail);
@@ -274,7 +281,7 @@ function createFlightRig(model, f, size) {
     const turn=s.turnLag*s.detail;
     const span=s.fast*.14+.055*Math.max(0,-s.lift)-.075*s.brake;
     const float=s.coast>0 ? .024*Math.sin(2.2*s.time) : 0;
-    const fwd=Math.max(0,s.forward), ph=Math.sin(2*Math.PI*s.phase)*(1-.7*s.glide);
+    const tuck=legTuck(s);
     for(const sign of [-1,1]) {
       const suffix=sign===1?'_L':'_R';
       const inside=Math.max(0,-turn*sign), outside=Math.max(0,turn*sign);
@@ -283,11 +290,11 @@ function createFlightRig(model, f, size) {
       bend('Wing_Arm'+suffix,0,sign*trim,sign*fold);
       bend('Wing_Fore'+suffix,0,sign*(.035*outside-.05*inside),sign*fold*.53);
       bend('Wing_Hand'+suffix,.018*turn,sign*trim*.42,sign*(fold*.32-.045*s.lift));
-      // The authored pose has the talons fully tucked. Relax them at hover and on descent.
-      const drop=.12*Math.max(0,-s.lift);
-      flex('Thigh'+suffix,(-.13-drop-.42*limit(-.35*fwd+.20*s.brake+.04*ph,-.60,.25))*s.detail,sign*.10*turn);
-      flex('Shin'+suffix,(-.27-drop-.40*limit(-.70*fwd+.45*s.brake+.08*ph,-1.05,.15))*s.detail);
-      flex('Toes'+suffix,(.16-.25*fwd+.30*s.brake)*s.detail,0,sign*.06*turn);
+      // Fly pitches the hips 40 degrees and the thigh another 99. Even
+      // at speed a negative correction keeps the talons below the feathers.
+      flex('Thigh'+suffix,legAngle(tuck,-80,-15),sign*.10*turn);
+      flex('Shin'+suffix,legAngle(tuck,-12,-1));
+      flex('Toes'+suffix,legAngle(tuck,7,65),0,sign*.06*turn);
     }
     flex('Neck1',-.11*s.lift*s.detail,-.11*turn,-.12*s.lead*s.detail);
     flex('Head',.22*s.pitch.x,-.16*turn,-.08*s.lead*s.detail);
