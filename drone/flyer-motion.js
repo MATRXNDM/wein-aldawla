@@ -10,7 +10,7 @@ const FlyerMotion = (() => {
     eagle:{span:2.1,frame:.22,limit:.79,x:.05,z:.564,bank:50,climb:24,yaw:16,response:15,tilt:3,
       duration:1.05,down:.31,recovery:.81,open:.345,beat:1.19,group:2,rest:2.5},
     mig23:  {span:16.7, frame:.425, limit:.84, x:-.55, z:1.92, bank:60, climb:29, yaw:8, response:14, tilt:-1.8},
-    soldier:{span:1.83, frame:.15, limit:.67, x:-.045, z:.975, bank:28, climb:14, yaw:14, response:12, tilt:36}
+    soldier:{span:1.83, frame:.15, limit:.67, x:-.045, z:.975, bank:28, climb:14, yaw:14, response:12, tilt:70}
   };
   const clamp = (v,lo=-1,hi=1) => Math.max(lo, Math.min(hi,v));
   const fade = (a,b,k,dt) => a+(b-a)*(-Math.expm1(-k*dt));
@@ -22,8 +22,31 @@ const FlyerMotion = (() => {
   }
   function start(id,heading,size) {
     const p=profiles[id];
-    return p ? {id,p,heading,size,time:0,turn:0,forward:0,side:0,lift:0,power:0,air:0,load:0,fast:0,brake:0,accel:0,turnLag:0,tail:0,glide:0,sweep:0,
+    return p ? {id,p,heading,size,time:0,turn:0,forward:0,side:0,lift:0,power:0,air:0,load:0,fast:0,brake:0,accel:0,turnLag:0,tail:0,glide:0,sweep:0,prone:0,
+      gaze:p.duration ? {next:.45,yaw:0,pitch:0,toYaw:0,toPitch:0,lastPitch:0,neckYaw:0,neckPitch:0} : null,
       lead:0,control:0,detail:1,coast:0,coastAge:0,entryRate:0,beats:0,phase:.06,stroke:false,returning:false,rate:1,roll:{x:0,v:0},pitch:{x:0,v:0},yaw:{x:0,v:0}} : null;
+  }
+  // Pick a point to watch, then hold it. Only flight time advances this clock,
+  // even if Cesium samples the same clip more than once in a frame.
+  function lookAround(s,dt,steer) {
+    const g=s.gaze, eagle=s.id==='eagle';
+    if(s.time>=g.next) {
+      const center=g.toYaw!==0 && Math.random()<.28;
+      const side=g.toYaw ? -Math.sign(g.toYaw) : (Math.random()<.5 ? -1 : 1);
+      g.toYaw=center ? 0 : side*(eagle ? 19+13*Math.random() : 16+10*Math.random())*rad;
+      // Vary elevation independently, but avoid long runs of staring down or up.
+      const up=g.toPitch*g.lastPitch>0 ? g.toPitch>0 : Math.random()<.44;
+      g.lastPitch=g.toPitch;
+      g.toPitch=(up ? -1 : 1)*(4+Math.random()*(up ? 5 : 8))*rad;
+      g.next+=(eagle ? 1.65 : 2.15)+Math.random()*1.65;
+    }
+    // Steering takes priority. The neck catches up after the eyes have turned.
+    const free=s.detail*(1-.64*Math.abs(s.forward)-.15*s.fast)*clamp(1-2*Math.abs(steer),0);
+    const rate=eagle ? 12 : 7;
+    g.yaw=fade(g.yaw,g.toYaw*free,rate,dt);
+    g.pitch=fade(g.pitch,g.toPitch*free,rate,dt);
+    g.neckYaw=fade(g.neckYaw,g.yaw,4.5,dt);
+    g.neckPitch=fade(g.neckPitch,g.pitch,4.5,dt);
   }
   function carry(s,previous) {
     // A pending character load can finish just after the player resumes flying.
@@ -107,11 +130,12 @@ const FlyerMotion = (() => {
     // The body bank is the character's own pose, not camera motion: keep it full under reduced motion.
     const roll=p.bank*steer*(1+.11*s.fast*(1-Math.abs(steer)));
     s.detail=reduced ? .24 : 1;
-    let pitch=p.climb*s.lift - p.tilt*forward - backwards*(s.id==='soldier'?14:3);
+    let pitch=p.climb*s.lift - p.tilt*forward - 3*backwards;
     let yaw=p.yaw*clamp(.52*s.control+.44*s.side+.29*s.turn);
     s.time+=dt;
     s.stroke=s.returning=false;
     if (p.duration) {
+      lookAround(s,dt,steer);
       wings(s,dt,steer);
       const wave=tau*(s.phase-p.down+.22);
       pitch+=s.brake*4.4-3.7*s.fast+1.45*Math.sin(wave)+2.8*Math.abs(steer);
@@ -121,10 +145,16 @@ const FlyerMotion = (() => {
       s.sweep=fade(s.sweep,sweep,2.6,dt);
       pitch+=3.6*steer*steer + 1.9*s.accel - 1.65*s.fast + 2.2*s.brake;
     } else {
-      pitch-=4*Math.max(0,-s.lift)+23*s.fast*forward-7*s.brake;
+      // Stay upright at walking speed. Full forward flight is a pose like
+      // banking, so reduced motion only damps the extra climb and brake response.
+      const t=clamp((forward-.12)/.88,0);
+      s.prone=t*t*(3-2*t)*(1-.18*s.brake);
+      pitch=(p.climb*s.lift-14*backwards-4*Math.max(0,-s.lift)+7*s.brake)*strength
+        -(p.tilt+15*s.fast)*s.prone;
+      pitch=Math.max(-87,pitch);
     }
     follow(s.roll,roll*rad,p.response,dt);
-    follow(s.pitch,pitch*rad*strength,p.response*.87,dt);
+    follow(s.pitch,pitch*rad*(s.id==='soldier'?1:strength),p.response*.87,dt);
     follow(s.yaw,yaw*rad*strength,p.response*.81,dt);
     s.load=clamp(Math.abs(s.roll.x)/(p.bank*rad)+Math.abs(s.roll.v)*.13,0);
     s.size=fade(s.size,size,reduced?40:16,dt);
@@ -156,7 +186,8 @@ const rigNames={
   mig23:['Wing_L','Wing_R','Stabilizer_L','Stabilizer_R'],
   eagle:['Wing_Arm_L','Wing_Fore_L','Wing_Hand_L','Wing_Arm_R','Wing_Fore_R','Wing_Hand_R','Tail','Head','Neck1',
          'Thigh_L','Thigh_R','Shin_L','Shin_R','Toes_L','Toes_R'],
-  soldier:[]
+  soldier:['Hips','Head','Neck','Spine','Chest','Hand_L','Hand_R','UpperArm_L','LowerArm_L','UpperArm_R','LowerArm_R',
+           'UpperLeg_L','LowerLeg_L','UpperLeg_R','LowerLeg_R','Foot_L','Foot_R']
 };
 function createFlightRig(model, f, size) {
   const state=FlyerMotion.start(f.id,st.heading,size);
@@ -164,20 +195,12 @@ function createFlightRig(model, f, size) {
   const C3=Cesium.Cartesian3, M4=Cesium.Matrix4, M3=Cesium.Matrix3;
   const origin=new C3(), offset=new C3(), frame=new M4(), attitude=new Cesium.HeadingPitchRoll();
   const tips=[], spin=new M3(), rotX=new M3(), rotY=new M3(), rotZ=new M3(), local=new M4();
-  const joints=new Map();
-  // Bind the controllers once. They sit above the animated joints, so the authored
-  // shoulder, wrist and membrane animation continues underneath the steering response.
+  const joints=new Map(), soldier=f.id==='soldier';
+  // The soldier has unanimated joints. On the other rigs, Pilot_ parents
+  // let the authored shoulder, wrist and membrane clips play underneath.
   for (const nodeName of rigNames[f.id]) {
-    const node=model.getNode('Pilot_'+nodeName);
+    const node=model.getNode(soldier ? nodeName : 'Pilot_'+nodeName);
     if(node) joints.set(nodeName,{node,base:M4.clone(node.originalMatrix),pose:new M4()});
-  }
-  const soldier=f.id==='soldier';
-  if (soldier) {
-    for (const name of ['Head','Neck','Spine','Chest','Hand_L','Hand_R','UpperArm_L','LowerArm_L','UpperArm_R','LowerArm_R',
-      'UpperLeg_L','LowerLeg_L','UpperLeg_R','LowerLeg_R','Foot_L','Foot_R']) {
-      const node=model.getNode(name);
-      if(node) joints.set(name,{node,base:M4.clone(node.originalMatrix),pose:new M4()});
-    }
   }
   if (f.id==='mig23') {
     // Hide the deployed wheels, braces and gear doors of this static parked-aircraft mesh in flight.
@@ -193,7 +216,10 @@ function createFlightRig(model, f, size) {
     const j=joints.get(name);
     if(!j) return;
     M3.fromRotationX(pitch,rotX); M3.fromRotationZ(roll,rotZ);
-    M3.multiply(rotZ,rotX,spin);
+    // The soldier's arms start 40 degrees out from the body. Bring them
+    // alongside the torso before swinging them forward past the shoulders.
+    if(soldier && name.startsWith('UpperArm')) M3.multiply(rotX,rotZ,spin);
+    else M3.multiply(rotZ,rotX,spin);
     if(yaw) M3.multiply(M3.fromRotationY(yaw,rotY),spin,spin);
     M4.fromRotation(spin,local);
     j.node.matrix=M4.multiply(j.base,local,j.pose);
@@ -213,30 +239,42 @@ function createFlightRig(model, f, size) {
   // Forward saturates in first gear. Start lowering the legs as soon as boost
   // decelerates, even while forward is still 1. flex smooths each joint.
   const legTuck=s=>Math.max(0,s.forward)*(1-.8*s.brake);
+  const hover=s=>s.detail*limit(1-1.5*s.air,0,1)*(1-.8*s.load);
+  // Opposite offsets preserve the F21 tuck angle at the centre of each pair.
+  function weightShift(s,rate) {
+    const phase=rate*s.time+.32*Math.sin(.81*s.time);
+    return hover(s)*Math.sin(phase)*(.62+.38*Math.cos(phase*2-2.8));
+  }
   // Signed local X offsets in degrees, added to the GLB pose (positive swings aft).
   const legAngle=(tuck,hover,flight)=>(hover+(flight-hover)*tuck)*Math.PI/180;
   const packSpace=new M4(), packPoint=new C3(), packBase=soldier&&model.getNode('Pilot_Pack')?.originalMatrix;
-  const pelvis=soldier&&model.getNode('Hips')?.originalMatrix;
+  const pelvis=soldier && joints.get('Hips')?.pose;
   function pilot(s) {
-    const drive=Math.max(0,s.forward)*s.detail, load=s.turnLag*s.detail, lift=s.lift*s.detail;
-    const fast=s.fast*drive, brake=s.brake*s.detail;
-    const reach=limit(.9*drive+.5*brake-.25*lift+.12*s.accel*s.detail,-.4,1.4);
-    const tuck=legTuck(s);
-    bend('Spine',.06*drive-.07*brake,.07*load,-.065*load);
-    bend('Chest',.075*drive-.08*lift,-.08*load,-.13*load);
+    const load=s.turnLag*s.detail, lift=s.lift*s.detail, brake=s.brake*s.detail;
+    const tuck=legTuck(s), shift=weightShift(s,1.95);
+    const reach=s.prone;
+    const breath=.014*s.detail*Math.sin(2.35*s.time);
+    // Keep the tucked boots trailing just below the pack. Counter the hip
+    // rotation at the waist so the shoulders still follow the full dive.
+    const hip=.19*Math.min(0,s.pitch.x)*Math.max(0,s.forward);
+    bend('Hips',hip);
+    bend('Spine',breath-hip-.045*brake,.07*load,-.065*load);
+    bend('Chest',-breath*.6-.05*lift,-.08*load,-.13*load);
     flex('Neck',.34*s.pitch.x,-.20*s.roll.x*s.detail,-.035*load);
-    flex('Head',.40*s.pitch.x-.035-.10*lift,-.23*s.roll.x*s.detail,-.09*s.lead*s.detail);
+    flex('Head',.44*s.pitch.x-.035-.08*lift,-.23*s.roll.x*s.detail,-.09*s.lead*s.detail);
     for (const sign of [-1,1]) {
       const suffix=sign===1?'_L':'_R', inside=Math.max(0,-sign*load);
-      const spread=.48-.22*drive-.35*inside-.20*brake-.14*lift+.18*fast;
-      flex('UpperArm'+suffix,.29+.64*reach-.24*inside,-sign*spread,sign*(.15*drive-.18*inside));
-      flex('LowerArm'+suffix,-.49+.5*drive+.3*brake-.17*inside,sign*(.08+.15*inside));
-      flex('Hand'+suffix,-.09+.15*drive+.10*brake,sign*(.15*inside-.1*fast),sign*(.16-.28*drive));
-      // The torso pitches from 36 to 59 degrees in boost. Ease off at the hip
-      // and straighten the knee so the boots still trail below the pack.
-      flex('UpperLeg'+suffix,legAngle(tuck,-8,25-9*s.fast),sign*(.055-.03*fast)+.08*load);
-      flex('LowerLeg'+suffix,legAngle(tuck,17,3)+.08*inside);
-      flex('Foot'+suffix,legAngle(tuck,5,26));
+      const swing=s.detail*Math.sin(2.6*s.time+sign*1.35);
+      const trail=s.detail*reach*Math.sin(3.1*s.time+sign*1.1);
+      const spread=.49+.17*reach-.13*inside-.08*brake+.035*swing;
+      flex('UpperArm'+suffix,.10-(2.75+.23*s.fast)*reach+(.115-.08*reach)*swing+.11*inside,
+        -sign*spread,sign*(.06-.12*inside));
+      flex('LowerArm'+suffix,-.52+.34*reach-.16*inside-.075*swing,sign*.04);
+      flex('Hand'+suffix,-.10+.14*reach+.045*swing,sign*.05*inside,sign*(.16-.26*reach));
+      flex('UpperLeg'+suffix,legAngle(tuck,-8,25-9*s.fast)+sign*.092*shift,
+        sign*(.055-.03*reach*s.fast)+.08*load+.026*trail);
+      flex('LowerLeg'+suffix,legAngle(tuck,17,3)+.08*inside-sign*.068*shift);
+      flex('Foot'+suffix,legAngle(tuck,5,26)+sign*.045*shift,0,.045*trail);
     }
     if(packBase && pelvis) {
       M4.multiply(pelvis,joints.get('Spine').pose,packSpace);
@@ -244,44 +282,56 @@ function createFlightRig(model, f, size) {
       M4.multiply(packSpace,packBase,packSpace);
     }
   }
+  function scan(s,neckPitch,neckRoll,neckYaw,headPitch,headRoll,headYaw) {
+    const g=s.gaze, eagle=s.id==='eagle';
+    // Fly pitches the parents of Neck1 and Head by about 40/13 degrees
+    // on the eagle and 8/56 on the dragon. Resolve a level turn into
+    // local Y and Z so a sideways glance doesn't tip the head onto its ear.
+    const neck=.32*g.neckYaw, head=.68*g.yaw;
+    flex('Neck1',neckPitch+.32*g.neckPitch,neckRoll-neck*(eagle ? .643 : .139),neckYaw+neck*(eagle ? .766 : .990));
+    flex('Head',headPitch+.68*g.pitch,headRoll-head*(eagle ? .231 : .829),headYaw+head*(eagle ? .973 : .559));
+  }
   function dragon(s) {
     const turn=s.turnLag*s.detail, dive=Math.max(0,-s.lift), up=Math.max(0,s.lift);
     const wave=Math.cos((s.phase-.30)*Math.PI*2);
     const fast=s.fast, glide=s.glide;
-    const tuck=legTuck(s);
+    const tuck=legTuck(s), shift=weightShift(s,1.84);
+    const breath=.026*hover(s)*Math.sin(2.05*s.time);
     for (const sign of [-1,1]) {
       const suffix=sign===1?'_L':'_R';
       const inside=Math.max(0,-turn*sign), outside=Math.max(0,turn*sign);
       // Open the outer wing into a bank. On a dive the elbows sweep back and the
       // wrists ease into a narrower arc. Never replace the original skin animation.
       const sweep=s.detail*(.26*fast+.21*dive-.09*up-.12*s.brake)+.25*inside-.09*outside;
-      const trim=s.detail*((s.coast>0 ? .026*Math.sin(2.1*s.time):0)-wave*(.16*fast+.21*glide)+.055*up)+.075*outside-.105*inside;
+      const trim=breath+s.detail*((s.coast>0 ? .026*Math.sin(2.1*s.time):0)-wave*(.16*fast+.21*glide)+.055*up)+.075*outside-.105*inside;
       bend('Wing_Arm'+suffix,.045*turn,sign*trim,sign*sweep);
       bend('Wing_Fore'+suffix,-.055*up*s.detail,sign*(.48*trim+.035*turn),sign*(.36*sweep-.09*outside));
       bend('Wing_Hand'+suffix,.05*turn,sign*(.085*outside-.08*inside),sign*(.13*inside+.12*fast*s.detail));
       // Fly already sweeps the hind leg aft. Unwind it at hover, then sweep
       // the thigh through 60 degrees and keep the hock below the tail.
-      flex('Hind_Thigh'+suffix,legAngle(tuck,-44,16),sign*.10*turn);
-      flex('Hind_Shin'+suffix,legAngle(tuck,-24,-18));
-      flex('Hind_Foot'+suffix,legAngle(tuck,-39,32));
+      const kick=sign*shift;
+      flex('Hind_Thigh'+suffix,legAngle(tuck,-44,16)+.105*kick,sign*.10*turn);
+      flex('Hind_Shin'+suffix,legAngle(tuck,-24,-18)-.065*kick);
+      flex('Hind_Foot'+suffix,legAngle(tuck,-39,32)+.07*kick);
       // The front elbows bend the other way. Fold the shins back against
       // the upper legs and curl the claws under the chest.
-      flex('Fore_Thigh'+suffix,legAngle(tuck,-42,-8),sign*.12*turn,sign*.08*turn);
-      flex('Fore_Shin'+suffix,legAngle(tuck,53,-24));
-      flex('Fore_Foot'+suffix,legAngle(tuck,-47,80));
+      flex('Fore_Thigh'+suffix,legAngle(tuck,-42,-8)-.071*kick,sign*.12*turn,sign*.08*turn);
+      flex('Fore_Shin'+suffix,legAngle(tuck,53,-24)+.045*kick);
+      flex('Fore_Foot'+suffix,legAngle(tuck,-47,80)-.05*kick);
     }
-    flex('Neck1',-.10*s.lift*s.detail,-.07*turn,-.10*s.lead*s.detail);
-    flex('Head',-.07*s.lift*s.detail,-.09*turn,-.075*s.lead*s.detail);
+    scan(s,-.10*s.lift*s.detail,-.07*turn,-.10*s.lead*s.detail,
+      -.07*s.lift*s.detail,-.09*turn,-.075*s.lead*s.detail);
     const tail=s.tail*s.detail;
-    flex('Tail1',-.10*s.lift*s.detail,0,-.075*turn);
-    flex('Tail3',-.065*s.lift*s.detail,0,-.04*(turn+tail));
-    flex('Tail5',.035*s.lift*s.detail,0,-.065*tail);
+    const sway=s.detail*(1-.65*tuck)*(1-s.load), t=1.67*s.time;
+    flex('Tail1',-.10*s.lift*s.detail,0,-.075*turn+.036*sway*Math.sin(t));
+    flex('Tail3',-.065*s.lift*s.detail,0,-.04*(turn+tail)+.047*sway*Math.sin(t-.68));
+    flex('Tail5',.035*s.lift*s.detail,0,-.065*tail+.06*sway*Math.sin(t-1.36));
   }
   function bird(s) {
     const turn=s.turnLag*s.detail;
     const span=s.fast*.14+.055*Math.max(0,-s.lift)-.075*s.brake;
-    const float=s.coast>0 ? .024*Math.sin(2.2*s.time) : 0;
-    const tuck=legTuck(s);
+    const float=(s.coast>0 ? .024*s.detail : .032*hover(s))*Math.sin(2.2*s.time);
+    const tuck=legTuck(s), shift=weightShift(s,2.42);
     for(const sign of [-1,1]) {
       const suffix=sign===1?'_L':'_R';
       const inside=Math.max(0,-turn*sign), outside=Math.max(0,turn*sign);
@@ -292,13 +342,15 @@ function createFlightRig(model, f, size) {
       bend('Wing_Hand'+suffix,.018*turn,sign*trim*.42,sign*(fold*.32-.045*s.lift));
       // Fly pitches the hips 40 degrees and the thigh another 99. Even
       // at speed a negative correction keeps the talons below the feathers.
-      flex('Thigh'+suffix,legAngle(tuck,-80,-15),sign*.10*turn);
-      flex('Shin'+suffix,legAngle(tuck,-12,-1));
-      flex('Toes'+suffix,legAngle(tuck,7,65),0,sign*.06*turn);
+      const kick=sign*shift;
+      flex('Thigh'+suffix,legAngle(tuck,-80,-15)+.125*kick,sign*.10*turn);
+      flex('Shin'+suffix,legAngle(tuck,-12,-1)-.082*kick);
+      flex('Toes'+suffix,legAngle(tuck,7,65)+.095*kick,0,sign*.06*turn);
     }
-    flex('Neck1',-.11*s.lift*s.detail,-.11*turn,-.12*s.lead*s.detail);
-    flex('Head',.22*s.pitch.x,-.16*turn,-.08*s.lead*s.detail);
-    flex('Tail',(.18*s.brake-.12*s.lift)*s.detail,-.14*turn,-.16*s.tail*s.detail);
+    scan(s,-.11*s.lift*s.detail,-.11*turn,-.12*s.lead*s.detail,
+      .22*s.pitch.x,-.16*turn,-.08*s.lead*s.detail);
+    const sway=.09*(1-.68*tuck)*(1-s.load)*Math.sin(2.33*s.time);
+    flex('Tail',(.18*s.brake-.12*s.lift)*s.detail,-.14*turn,(sway-.16*s.tail)*s.detail);
   }
   function airplane(s) {
     // Both wings rotate about their matching hinge pins. Roll is controlled by
@@ -368,8 +420,11 @@ function createFlightRig(model, f, size) {
     const scale=FlyerMotion.scale(s,distance,cam.frustum.fovy||1,canvas.clientWidth||1,canvas.clientHeight||1);
     model.scale=scale;
     attitude.heading=st.heading+f.yaw+s.yaw.x;
-    attitude.pitch=s.pitch.x; attitude.roll=s.roll.x;
+    attitude.pitch=soldier ? 0 : s.pitch.x; attitude.roll=s.roll.x;
     Cesium.Transforms.headingPitchRollToFixedFrame(origin,attitude,undefined,undefined,frame);
+    // Bank around the flight direction even when the soldier lies flat.
+    // Cesium's default Euler order would twist him around his downward-facing nose.
+    if(soldier) M4.multiplyByMatrix3(frame,M3.fromRotationY(-s.pitch.x,rotY),frame);
     offset.x=-s.p.x*scale; offset.y=0; offset.z=-FlyerMotion.anchorHeight(s)*scale;
     M4.multiplyByTranslation(frame,offset,model.modelMatrix);
     if (soldier) pilot(s);
