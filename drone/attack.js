@@ -6,13 +6,13 @@ const AttackMode=(()=>{
   {const hb=$('home-button');if(hb?.parentElement){hb.parentElement.insertBefore(toggle,hb.nextSibling);toggle.className=hb.className;toggle.title='وضع القتال — F';toggle.innerHTML='⚔️';}}
   const flash=$('attack-tint'),results=$('attack-results'),numbers=new Intl.NumberFormat('ar');
   const shots=[],bursts=[],seekers=[],flares=[],held=new Set();
-  const center=(a,b,t)=>V.lerp(a,b,t,new V());
+  const spent=[],retired=[],recycledShots=[],maxBursts=W.touch?3:6;
   const dist=(a,b)=>V.distance(a,b);
   const local=(x,y,z)=>C.Matrix4.multiplyByPoint(drone.modelMatrix,new V(x*drone.scale,y*drone.scale,z*drone.scale),new V());
   const count=n=>numbers.format(Math.round(n));
   let id=null,record=null,run=null,lastRun=null,clock=0,power=0,charge=0,pulse=0,roar=0;
   let glow=0,shake=0,white=0,hurt=0,decoy=0,focus=null,beam=null,warning='',warnTime=0;
-  let checkAt=0,saveAt=0,ready=false,aimOffset=0;
+  let checkAt=0,saveAt=0,saveBy=0,savedRevision=-1,ready=false,aimOffset=0;
   const mig=()=>id==='mig23';
   const active=()=>!!(record&&drone&&!document.hidden&&!photoMode&&!prefs.hideAll&&!flight&&!panelOpen()&&!$('start-cover'));
   // Cesium 1.122 calls preRender outside its renderError handler. An exception
@@ -68,7 +68,6 @@ const AttackMode=(()=>{
   $('settings-panel').append(settings);
   const help=document.createElement('p');help.id='attack-help';
   $('keys').prepend(help);
-  const tips=[...$('keys').querySelectorAll('b')];
   function sync(){
     const key=flyerCur.id;
     if(key===id)return;
@@ -77,8 +76,6 @@ const AttackMode=(()=>{
     fire.querySelector('span').textContent=mig()?'صاروخ':'نار';
     help.hidden=!record;
     help.textContent='وضع القتال F · إطلاق: زر الماوس اليمين'+(mig()?' · قنبلة Q · شعلات B':'');
-    for(const el of tips){
-    }
     toggle.hidden=!record;
   }
   function release(){
@@ -87,6 +84,7 @@ const AttackMode=(()=>{
   function clear(){
     release();A.stop();record?.save();run=lastRun=null;focus=null;aimOffset=0;
     shots.length=bursts.length=seekers.length=flares.length=0;
+    savedRevision=-1;saveAt=saveBy=0;
     shake=glow=hurt=white=decoy=0;warnTime=checkAt=0;ready=false;
     if(drone&&id==='dragon'&&flyerCur.id===id){drone.color=C.Color.WHITE;drone.silhouetteSize=0;}
     hud.hidden=true;hud.classList.remove('live');toggle.setAttribute('aria-pressed','false');
@@ -121,8 +119,12 @@ const AttackMode=(()=>{
     if(mig()&&run)A.report(level);
     const point=W.world(site);
     feedback(point,kind);
-    if(kind!=='fire')bursts.push({basis:W.frame(site),point,big:kind==='bomb',age:0});
-    if(!run){record.save();showTotals();}
+    if(kind!=='fire'){
+      const b=bursts.length>=maxBursts?bursts.shift():spent.pop()||{};
+      b.basis=W.frame(site);b.point=point;b.big=kind==='bomb';b.seed=site.index*1.34;b.age=0;
+      bursts.push(b);
+    }
+    if(!run)showTotals();
   });
   function target(){
     const p=W.aim();
@@ -138,7 +140,9 @@ const AttackMode=(()=>{
     }else if(p){
       const start=drone.show?local(1,shots.length%2?3:-3,1):V.clone(dronePos());
       const end=W.world(p);
-      const shot={kind:'missile',start,end,p,age:0,duration:Math.max(.11,Math.min(5,dist(start,end)/790))};
+      const shot=recycledShots.pop()||{};
+      shot.kind='missile';shot.start=start;shot.end=end;shot.p=p;shot.age=0;
+      shot.duration=Math.max(.11,Math.min(5,dist(start,end)/790));
       shots.push(shot);
       A.missile(shot,dronePos(),viewer.camera.rightWC);
     }
@@ -148,12 +152,15 @@ const AttackMode=(()=>{
     const duration=Math.min(7,Math.sqrt(2*alt/9.81));
     const p=R.offset(st,Math.sin(st.heading)*vel.f*duration,Math.cos(st.heading)*vel.f*duration);
     p.h=W.surface(p,h);
-    shots.push({kind:'bomb',age:0,duration,p,alt,start:V.clone(dronePos()),end:W.world(p)});
+    const shot=recycledShots.pop()||{};
+    shot.kind='bomb';shot.age=0;shot.duration=duration;shot.p=p;shot.alt=alt;
+    shot.start=V.clone(dronePos());shot.end=W.world(p);shots.push(shot);
     A.noise('whistle',1,0,duration);
   }
   function flare(){
     const basis=W.frame(st);
     const packet={basis,age:0,heading:st.heading};
+    if(flares.length>=4)flares.shift();
     flares.push(packet);decoy=2.9;A.noise('flare');
     for(const m of seekers)if(!m.decoy)m.decoy=packet;
   }
@@ -204,12 +211,13 @@ const AttackMode=(()=>{
     return W.at(packet.basis,a*Math.cos(h)+b*Math.sin(h),-a*Math.sin(h)+b*Math.cos(h),-8*t*t+4*t*index);
   }
   function incoming(pos){
+    if(seekers.length>=12)return;
     const a=st.heading+(Math.random()-.5)*2.7;
     const h=Math.max(40,Math.min(440,st.h-ground-10)),speed=Math.max(240,Math.min(1800,Math.abs(vel.f)*1.2+170));
     const start=W.at(W.frame(st),Math.sin(a)*speed*3.8,Math.cos(a)*speed*3.8,-h);
     const v=V.normalize(V.subtract(pos,start,new V()),new V());
-    seekers.push({x:start.x,y:start.y,z:start.z,v,life:10,speed,fuse:Math.max(12,.035*speed),
-       decoy:decoy>0?flares.at(-1):null});
+    seekers.push(Object.assign(retired.pop()||{},{x:start.x,y:start.y,z:start.z,v,life:10,speed,close:false,fuse:Math.max(12,.035*speed),
+       decoy:decoy>0?flares.at(-1):null}));
     A.noise('incoming');
   }
   function defend(dt,pos){
@@ -221,7 +229,7 @@ const AttackMode=(()=>{
         if(result!=='flying')break;
       }
       if(result==='flying'||!result)continue;
-      seekers.splice(i,1);
+      seekers.splice(i,1);retired.push(m);
       if(result==='hit'&&!m.decoy){
         record.wound();hurt=3.1;shake=.033;A.noise('alarm');A.report('hit');
         if(!prefs.reduceMotion)navigator.vibrate?.([90,60,120]);
@@ -259,12 +267,19 @@ const AttackMode=(()=>{
       const landed=m.age>=m.duration;
       if(landed)shots.splice(i,1);
       if(m.kind==='missile')A.missile(m,pos,viewer.camera.rightWC);
-      if(landed)impact(m);
+      if(landed){
+        impact(m);
+        if(recycledShots.length<32)recycledShots.push(m);
+      }
     }
-    if(clock>=saveAt){record.save();saveAt=clock+.35;}
+    // Trailing debounce, with a hard checkpoint during sustained firing.
+    if(savedRevision!==record.revision){
+      savedRevision=record.revision;saveAt=clock+2;saveBy ||= clock+5;
+    }
+    if(saveAt&&clock>=Math.min(saveAt,saveBy)){record.save();saveAt=saveBy=0;}
     const rage=run&&!mig()&&!prefs.reduceMotion?Math.max(0,Math.min(1,run.seconds*5,(2.65-run.seconds)*1.65)):0;
     aimOffset+=((ok?(run?.39:.22):0)-aimOffset)*(1-Math.exp(-dt*7));
-    if(flightRig){flightRig.state.rage=rage;flightRig.state.aimOffset=aimOffset;}
+    if(flightRig){flightRig.state.rage=rage;flightRig.state.breathingFire=!!(run&&!mig()&&held.size&&beam);flightRig.state.aimOffset=aimOffset;}
     if(!mig()&&drone){
       glow=run?Math.min(1,glow+dt*4):Math.max(0,glow-dt*.38);
       if(glow||ready){
@@ -295,81 +310,116 @@ const AttackMode=(()=>{
       hud.style.setProperty('--heat',held.size&&!mig()?'rgb('+R.fireColor(power).join(',')+')':'#ffd8a0');
     }
   }
+  const warm=[255,228,141],whiteHot=[255,248,219],violet=[255,188,255],orange=[255,90,10];
+  const dust=[156,132,106],coal=[74,64,57],metal=[62,52,46],trail=[172,166,156];
+  const flow=new V(),trailPoint=new V(),blastPoint=new V(),missileHot=[255,77,26];
   function stream(a,b,color,power,air){
-    const length=dist(a,b),near=drone.scale*(air?1.15:.52);
-    for(let i=0;i<40;i++){
-      // Dense near the mouth, with wider spacing down the projected cone.
-      const u=((i+clock*19)%40)/40,t=u*u;
-      const p=center(a,b,t),w=(near+Math.min(32,length*.025)*t)*(1+power*.73)*(.87+.14*Math.sin(i*4+clock*37));
-      p.z+=w*.13*Math.sin(i+clock*26);
-      W.sprite(p,w*1.9,color,.88-.26*t,1.2);
-      if(i%2===0)W.sprite(p,w*.74,power>.73?[255,193,255]:[255,236,135],.84);
-    }
-  }
-  function explosion(b){
-    const t=b.age,large=b.big,r=large?62:12;
-    if(t<1.1)W.sprite(b.point,r*(.65+2.9*Math.sqrt(t)),[255,164,58],1-t/1.1,1.55);
-    if(!large)return;
-    const at=(x,y,z)=>W.at(b.basis,x,y,z),fade=Math.min(1,(8-t)/3);
-    if(t<2.15){
-      const size=28+150*t;
-      for(let i=0;i<72;i++){
-        const a=i*Math.PI/36;
-        W.sprite(at(Math.cos(a)*size,Math.sin(a)*size,4),size*.145,[255,226,184],.86-t*.4,.49);
+    const length=dist(a,b),near=drone.scale*(air?1.05:.49),right=viewer.camera.rightWC,up=viewer.camera.upWC;
+    const dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z;
+    const angle=-Math.atan2(dx*right.x+dy*right.y+dz*right.z,dx*up.x+dy*up.y+dz*up.z);
+    const n=W.touch?19:30,heat=power>.73?violet:warm;
+    const projected=Math.hypot(dx*right.x+dy*right.y+dz*right.z,dx*up.x+dy*up.y+dz*up.z);
+    const exposure=Math.min(1,.32+2.2*projected/Math.max(1,length));
+    for(let i=0;i<n;i++){
+      // Accelerating tongues: tightly spaced at the mouth, then breaking
+      // into eddies along the projected jet. No Earth-axis offsets.
+      const u=(i+clock*1.85*n)%n/n,t=u*u;
+      const w=(near+Math.min(48,length*.068)*t)*(1+power*.44);
+      const phase=i*2.4+clock*9,jitter=w*(.055+.38*u);
+      const x=jitter*Math.sin(phase+u*13),y=jitter*Math.cos(phase*.72+u*8);
+      const p=V.lerp(a,b,t,flow);
+      p.x+=x*right.x+y*up.x;p.y+=x*right.y+y*up.y;p.z+=x*right.z+y*up.z;
+      const size=w*(1.24+.28*Math.sin(i*4+clock*24)),fade=exposure*(.77-.34*u);
+      const aspect=Math.max(1.8,Math.min(5,3.7*projected*u/(n*size)));
+      W.sprite(p,size*1.64,color,fade,aspect,'flame',angle+.38*Math.sin(phase));
+      if(!(i%2))W.sprite(p,size*.95,heat,.95*exposure*(1-t*.6),aspect*1.26,'core',angle);
+      if(i%4===0)W.sprite(p,size*2.9,color,.25*exposure,1.3,'glow',angle);
+      if(i%3===1&&u>.24){
+        p.x+=right.x*x*3+up.x*y*3;p.y+=right.y*x*3+up.y*y*3;p.z+=right.z*x*3+up.z*y*3;
+        W.sprite(p,w*.16,heat,.95,3.5,'glow',angle);
+        if(i%2)W.sprite(p,w*1.8,coal,.38*u,1.25,'smoke',angle+phase*.04);
       }
     }
-    const height=12+144*(1-Math.exp(-t*.8));
-    for(let i=0;i<10;i++)W.sprite(at(0,0,i*height*.1),32+Math.sin(i+t)*6+t*3,[79,66,59],fade*.93,1.65);
-    for(let i=0;i<23;i++){
-      const a=i*2.4+t*.11,k=Math.sqrt(i/23)*(26+8*t);
-      W.sprite(at(k*Math.cos(a),k*Math.sin(a),height+24*Math.cos(i*.13)+7*Math.sin(i+t)),
-        63+5*t,t<.75?[255,132,43]:i%2?[85,74,68]:[122,107,94],fade);
+  }
+  function explosion(b,pos){
+    const t=b.age,r=b.big?62:12,d=dist(b.point,pos),near=d<1500,life=b.big?5:2.4;
+    if(d>5000&&t>.48)return;
+    const at=(x,y,z)=>W.at(b.basis,x,y,z,blastPoint);
+    if(t<.24)W.sprite(b.point,r*(2.1+t*9),whiteHot,1-t/.24);
+    const u=t/(b.big?1.48:.86),height=r*(.19+1.32*(1-Math.exp(-t*2.9)));
+    if(u<1){
+      const size=r*(.48+1.6*Math.sqrt(u));
+      W.sprite(at(0,0,height*.65),size*2.3,orange,1-u);
+      for(let i=0;i<(near?6:2);i++){
+        const a=i*2.4,k=.32*size;
+        W.sprite(at(k*Math.cos(a),k*Math.sin(a),height*(.53+i*.12)),size,orange,1-u,1.32,'flame',.6*Math.sin(a+t));
+        W.sprite(blastPoint,size*.72,warm,(1-u)*(1-u*.6),1.3,'core',.6*Math.sin(a+t));
+      }
+    }
+    const fade=1-t/life;
+    for(let i=0;i<(near?6:2);i++){
+      const a=2.4*i+b.seed,k=r*(.21+.28*t),size=r*(.73+t*.62);
+      W.sprite(at(k*Math.cos(a)+t*t*r*.1,k*Math.sin(a),height*(.65+.12*i)+t*r*.51),size,
+        i%2?coal:dust,fade*Math.min(.84,t*2.6),1.2,'smoke',a+t*.32);
+    }
+    if(!near||t>1.58)return;
+    const n=W.touch?6:12;
+    for(let i=0;i<n;i++){
+      const a=i*2.4+b.seed,k=r*(.4+t*(.96+.4*Math.cos(i))),x=k*Math.cos(a),y=k*Math.sin(a);
+      const z=r*t*(1.7+.7*Math.sin(i*13)-1.8*t);
+      if(z>0)W.sprite(at(x,y,z),r*(.047+.018*(i%3)),i%3?metal:orange,1,1.63,i%3?'chip':'glow',a+t*8);
+      if(!(i%2))W.sprite(at(x*1.42,y*1.42,r*.15),r*(.6+t),dust,.57*(1-t/1.58),.48,'smoke',.09*Math.cos(a));
     }
   }
   function draw(dt,pos){
     if(!record)return;
-    W.update(record,dt,focus,Date.now());
-    W.burn(Date.now(),clock,pos);
-    for(const s of shots){
-      const u=s.age/s.duration;
-      if(s.kind==='bomb'){
-        const p=center(s.start,s.end,u);
-        const normal=V.normalize(s.start,new V());
-        V.add(p,V.multiplyByScalar(normal,(u-u*u)*s.alt,normal),p);
-        W.sprite(p,4.4,[31,28,26],1,2.2);
-      }else{
-        const p=center(s.start,s.end,u);
-        W.sprite(p,5,[255,239,154]);
-        for(let i=1;i<23;i++){
-          const t=u-i*.017/s.duration;if(t<0)break;
-          W.sprite(center(s.start,s.end,t),2+i*.46,[197,195,188],.86-i*.036);
-        }
+    const now=Date.now();
+    W.update(record,dt,focus,now);
+    // Prioritise threats and the player's flame before filling the smoke pool.
+    for(const m of seekers){
+      W.sprite(m,10,missileHot);W.sprite(m,5,whiteHot);
+      const n=dist(m,pos)>1300?3:W.touch?5:9;
+      for(let j=1;j<=n;j++){
+        const k=j*47/n;
+        trailPoint.x=m.x-m.v.x*k;trailPoint.y=m.y-m.v.y*k;trailPoint.z=m.z-m.v.z*k;
+        W.sprite(trailPoint,3+j*8/n,coal,.77-.65*j/n,1,'smoke');
+      }
+    }
+    if(run&&!mig()&&drone){
+      const mouth=drone.show?(flightRig?.mouth?.()||local(3.43,0,3.84)):W.at(W.frame(st),0,0,-.85);
+      if(held.size&&beam)stream(mouth,beam,R.fireColor(power),power,false);
+      else if(run.seconds>.23&&run.seconds<2.25){
+        const t=run.seconds,a=st.heading+.24*Math.sin(t*9),size=drone.scale*15;
+        stream(mouth,W.at(W.frame(W.geo(mouth)),size*Math.sin(a),size*Math.cos(a),size*(.7+.25*Math.sin(t*5))),orange,.55,true);
       }
     }
     for(let i=bursts.length-1;i>=0;i--){
       const b=bursts[i];b.age+=dt;
-      if(b.age>(b.big?8:1.1))bursts.splice(i,1);else explosion(b);
+      if(b.age>(b.big?5:2.4)){bursts.splice(i,1);spent.push(b);}else explosion(b,pos);
+    }
+    W.burn(now,clock,pos);
+    for(let j=shots.length-1;j>=Math.max(0,shots.length-(W.touch?8:16));j--){
+      const s=shots[j],u=s.age/s.duration,p=V.lerp(s.start,s.end,u,flow);
+      if(s.kind==='bomb'){
+        const normal=V.normalize(s.start,trailPoint);
+        V.add(p,V.multiplyByScalar(normal,(u-u*u)*s.alt,normal),p);
+        W.sprite(p,4.4,metal,1,2.2,'chip');
+      }else{
+        W.sprite(p,7,warm);
+        const n=dist(p,pos)>1300?3:W.touch?5:9;
+        for(let i=1;i<=n;i++){
+          const t=u-i*.32/(s.duration*n);if(t<0)break;
+          W.sprite(V.lerp(s.start,s.end,t,trailPoint),2+10*i/n,trail,.67*(1-i/(n+1)),1,'smoke');
+        }
+      }
     }
     for(let i=flares.length-1;i>=0;i--){
       const f=flares[i];f.age+=dt;
       if(f.age>3.8){flares.splice(i,1);continue;}
       for(const side of [-1,1])for(let n=0;n<4;n++){
         const p=pointOfFlare(f,side,n);
-        W.sprite(p,14,[255,104,19],1-f.age/4);
-        W.sprite(p,6,[255,255,193],1-f.age/4);
+        W.sprite(p,14,orange,1-f.age/4);W.sprite(p,6,whiteHot,1-f.age/4);
       }
-    }
-    for(const m of seekers){
-      W.sprite(m,7,[255,78,30]);
-      for(let j=1;j<=11;j++)W.sprite(new V(m.x-m.v.x*j*4,m.y-m.v.y*j*4,m.z-m.v.z*j*4),3+j*.91,[130,122,110],.88-j*.062);
-    }
-    if(run&&!mig()&&drone){
-      const mouth=drone.show?local(3.43,0,3.84):W.at(W.frame(st),0,0,-.85);
-      if(run.seconds>.23&&run.seconds<2.25){
-        const t=run.seconds,a=st.heading+.24*Math.sin(t*9),size=drone.scale*15;
-        stream(mouth,W.at(W.frame(W.geo(mouth)),size*Math.sin(a),size*Math.cos(a),size*(.7+.25*Math.sin(t*5))),[255,87,17],.55,true);
-      }
-      if(held.size&&beam)stream(mouth,beam,R.fireColor(power),power,false);
     }
   }
   function drawFrame(dt,pos){

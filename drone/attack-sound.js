@@ -1,13 +1,28 @@
 // The existing effects fader and compressor also own weapons, warnings and radio.
 const AttackSound = (() => {
   let live=null, breath=null, generation=0, radio=null, playing=false, next=[], dragon=false;
-  const missiles=new Map();
+  const missiles=new Map(),voices=new Set();
+  // Include delayed explosions and fading motors until Web Audio's onended
+  // releases them. Leave headroom for an incoming warning and radio.
+  const mobile=typeof matchMedia==='function'&&matchMedia('(pointer: coarse)').matches;
+  const maxSources=mobile?24:36,maxMotors=mobile?3:5;
+  function room(count,priority=false){
+    let used=0;
+    for(const v of voices){
+      if(v.dead&&!v.sources.size)voices.delete(v);
+      else used+=v.sources.size;
+    }
+    return used+count<=maxSources-(priority?0:5);
+  }
+  function voice(a,to){
+    const v=a.voice(to);voices.add(v);return v;
+  }
   let mix=null;
   const audio=()=>FlightAudio.effects();
   const lineURL=k=>'audio/radio/'+k+'.mp3';
   function stopRadio(){
     generation++;next=[];playing=false;
-    if(radio){const src=radio;radio=null;src.onended=null;src.stop();}
+    if(radio){const src=radio;radio=null;src.onended=null;src.stop();src.disconnect();}
   }
   async function pump(){
     if(playing||!next.length)return;
@@ -19,7 +34,7 @@ const AttackSound = (() => {
     const done=()=>{if(token===generation){radio=null;playing=false;pump();}};
     if(!b||!audio()){done();return;}
     const src=radio=a.ctx.createBufferSource();
-    src.buffer=b;src.connect(a.gain(a.fx,.92));src.onended=done;src.start();
+    src.buffer=b;src.connect(a.gain(a.fx,.92));src.onended=()=>{src.disconnect();done();};src.start();
   }
   function report(key){
     if(dragon||!audio())return;
@@ -55,7 +70,7 @@ const AttackSound = (() => {
     return mix;
   }
   function bus(a){
-    if(!live)live=a.voice(dragon?a.fx:weapons(a));
+    if(!live)live=voice(a,dragon?a.fx:weapons(a));
     const v=live;
     if(!v.endVoice)v.endVoice=()=>a.end(v);
     return v;
@@ -73,15 +88,14 @@ const AttackSound = (() => {
     if(f&&m.age<f.next)return;
     const a=audio();if(!a)return endMissile(m);
     if(!f){
-      // A five-second shot at normal cadence can overlap 15 others.
-      if(missiles.size>=16)endMissile(missiles.keys().next().value);
-      const v=a.voice(weapons(a)),air=a.airBuffer();
+      if(missiles.size>=maxMotors||!room(3))return;
+      const v=voice(a,weapons(a)),air=a.airBuffer();
       f={a,v};
       missiles.set(m,f);
       f.roar=a.layer(v,air,480);f.rush=a.layer(v,air,2100,'bandpass');
       a.swell(v,air,1.15,5300,1,.008,.22);
     }
-    f.next=m.age+.035;
+    f.next=m.age+.05;
     const u=m.age/m.duration,dx=m.end.x-m.start.x,dy=m.end.y-m.start.y,dz=m.end.z-m.start.z;
     const x=m.start.x+dx*u-listener.x,y=m.start.y+dy*u-listener.y,z=m.start.z+dz*u-listener.z;
     const distance=Math.max(1,Math.hypot(x,y,z)),near=1/Math.sqrt(1+distance/480);
@@ -137,6 +151,8 @@ const AttackSound = (() => {
   }
   function noise(kind,volume=1,delay=0,duration=0) {
     const a=audio();if(!a)return;
+    const cost={bomb:7,boom:4,alarm:5,incoming:2,pant:6,flare:2,whistle:2}[kind];
+    if(!cost||volume<.025||!room(cost,kind==='alarm'||kind==='incoming'))return;
     const v=bus(a),hiss=(vol,hz,len,attack=.01,offset=0)=>a.swell(v,a.airBuffer(),vol*volume,hz,1,attack,len,0,delay+offset);
     const note=(from,to,vol,len,off=0)=>a.tone(v,from,to,vol*volume,delay+off,len);
     if(kind==='bomb')return bombBlast(a,v,volume,delay);
@@ -155,7 +171,7 @@ const AttackSound = (() => {
   async function roar(entry=false,power=.5) {
     const a=audio();if(!a)return;
     const v=bus(a),b=await a.sample('flyers/sounds/dragon.mp3');
-    if(!b||v.dead||v!==live)return;
+    if(!b||v.dead||v!==live||!room(entry?3:1))return;
     if(entry) {
       a.swell(v,b,.47,3900,1.22,.055,2.45);
       a.swell(v,b,.38,1350,.67,.13,3.7,0,.07);
@@ -169,12 +185,13 @@ const AttackSound = (() => {
       return;
     }
     if(!breath){
+      if(!room(1))return;
       const v=bus(a),wind=a.layer(v,a.airBuffer(),850);
       const layer=breath={wind,stop(){for(const item of [wind,this.growl])if(item){
         a.target(item.volume,0,.034);item.src.stop(a.ctx.currentTime+.19);
       }}};
       a.sample('flyers/sounds/dragon.mp3').then(b=>{
-        if(b&&breath===layer&&!v.dead)layer.growl=a.layer(v,b,2300);
+        if(b&&breath===layer&&!v.dead&&room(1))layer.growl=a.layer(v,b,2300);
       });
     }
     a.target(breath.wind.volume,.13+power*.31);

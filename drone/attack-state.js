@@ -128,7 +128,7 @@ const AttackRules = (() => {
       } catch(_){warn();}
       sites.length=0; bins.clear();dirty.clear();Object.assign(stats,fresh());changed=false;revision++;
     }
-    return {stats,sites,nearby,strike,save,reset,wound(){stats.wounds++;changed=true;save();},
+    return {stats,sites,nearby,strike,save,reset,wound(){stats.wounds++;changed=true;revision++;},
       get revision(){return revision;}};
   }
   function sortie(id,record) {

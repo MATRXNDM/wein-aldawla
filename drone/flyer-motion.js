@@ -88,7 +88,7 @@ const FlyerMotion = (() => {
       g.next+=(eagle ? 1.65 : 2.15)+random()*1.65;
     }
     // Steering takes priority. The neck catches up after the eyes have turned.
-    const free=s.detail*(1-.58*Math.abs(s.forward)-.12*s.fast)*clamp(1-2*Math.abs(steer),0);
+    const free=s.detail*(1-.25*Math.abs(s.forward)-.1*s.fast)*clamp(1-2*Math.abs(steer),0);
     const rate=human ? 4.2 : eagle ? 9.5 : 7;
     g.yaw=fade(g.yaw,g.toYaw*free,rate,dt);
     g.pitch=fade(g.pitch,g.toPitch*free,rate,dt);
@@ -374,13 +374,16 @@ function createFlightRig(model, f, size, seed) {
   function limb(names,suffix,rate,phase,lags) {
     const random=motionRandom(state.seed,names[0]+suffix+'.stroke');
     const timing=jointDrift(random), excursion=jointDrift(random);
+    // A few percent of tempo difference lets left and right drift in and out of step.
+    rate*=.92+.16*random();
     const l={delay:.019*Math.cos(phase+.68),joints:[]};
     for(let i=0;i<names.length;i++) {
       const drift=jointDrift(motionRandom(state.seed,names[i]+suffix));
       l.joints.push({key:['upper','lower','end','tip'][i],lag:lags[i],drift});
     }
     l.phase=t=>phase+rate*t+.65*timing(t);
-    l.gain=t=>.9+.075*excursion(t);
+    // One leg can rest while another paddles.
+    l.gain=t=>1+(soldier ? .2 : .42)*excursion(t);
     clocks.push(l);
     return l;
   }
@@ -402,7 +405,7 @@ function createFlightRig(model, f, size, seed) {
     for(const l of clocks) {
       for(const j of l.joints) {
         const t=s.time-j.lag;
-        l[j.key]=weight*(l.gain(t)*Math.sin(l.phase(t))+.18*j.drift(s.time));
+        l[j.key]=weight*(l.gain(t)*Math.sin(l.phase(t))+.2*j.drift(s.time));
       }
       l.out=weight*l.gain(s.time)*Math.sin(l.phase(s.time)+.93);
     }
@@ -434,14 +437,14 @@ function createFlightRig(model, f, size, seed) {
       const suffix=sign===1?'_L':'_R', inside=Math.max(0,-sign*load);
       const arm=arms[suffix], leg=legs[suffix];
       const spread=.49+.17*reach-.13*inside-.08*brake+.042*arm.out;
-      articulate(arm,0,'UpperArm'+suffix,.10-(2.75+.23*s.fast)*reach+(.138-.092*reach)*arm.upper+.11*inside,
+      articulate(arm,0,'UpperArm'+suffix,.10-(2.75+.23*s.fast)*reach+(.19-.10*reach)*arm.upper+.11*inside,
         -sign*spread,sign*(.06-.12*inside));
-      articulate(arm,1,'LowerArm'+suffix,-.52+.34*reach-.16*inside-(.105-.04*reach)*arm.lower,sign*.04);
-      articulate(arm,2,'Hand'+suffix,-.10+.14*reach+(.084-.025*reach)*arm.end,sign*.05*inside,sign*(.16-.26*reach)+.05*arm.out);
-      articulate(leg,0,'UpperLeg'+suffix,legAngle(tuck,-8,25-9*s.fast)+(.126-.070*tuck)*leg.upper,
+      articulate(arm,1,'LowerArm'+suffix,-.52+.34*reach-.16*inside-(.17-.06*reach)*arm.lower,sign*.04);
+      articulate(arm,2,'Hand'+suffix,-.10+.14*reach+(.15-.03*reach)*arm.end,sign*.05*inside,sign*(.16-.26*reach)+.05*arm.out);
+      articulate(leg,0,'UpperLeg'+suffix,legAngle(tuck,-8,25-9*s.fast)+(.18-.075*tuck)*leg.upper,
         sign*(.055-.03*reach*s.fast)+.08*load+.031*leg.out);
-      articulate(leg,1,'LowerLeg'+suffix,legAngle(tuck,17,3)+.08*inside-(.104-.044*tuck)*leg.lower);
-      articulate(leg,2,'Foot'+suffix,legAngle(tuck,5,26)+(.108-.032*tuck)*leg.end,0,.045*leg.out);
+      articulate(leg,1,'LowerLeg'+suffix,legAngle(tuck,17,3)+.08*inside-(.17-.05*tuck)*leg.lower);
+      articulate(leg,2,'Foot'+suffix,legAngle(tuck,5,26)+(.16-.03*tuck)*leg.end,0,.045*leg.out);
     }
     if(packBase && pelvis) {
       M4.multiply(pelvis,joints.get('Spine').pose,packSpace);
@@ -454,7 +457,10 @@ function createFlightRig(model, f, size, seed) {
     // Fly pitches the parents of Neck1 and Head by about 40/13 degrees
     // on the eagle and 8/56 on the dragon. Resolve a level turn into
     // local Y and Z so a sideways glance doesn't tip the head onto its ear.
-    const neck=.32*g.neckYaw+neckYaw, head=.68*g.yaw+g.twist+headYaw;
+    // The neck weaves on its own slow clock, apart from where the eyes look.
+    const weave=(eagle ? .03 : .085)*s.detail*(1-.7*Math.min(1,Math.abs(s.lead)));
+    neckPitch+=weave*.7*Math.sin(1.37*s.time+1);
+    const neck=.32*g.neckYaw+neckYaw+weave*Math.sin(.93*s.time), head=.68*g.yaw+g.twist+headYaw;
     const sin=eagle ? .231 : .829, cos=eagle ? .973 : .559;
     flex('Neck1',neckPitch+.32*g.neckPitch,-neck*(eagle ? .643 : .139),neck*(eagle ? .766 : .990));
     // Keep a flick towards an already-held side inside the head's turn
@@ -484,12 +490,12 @@ function createFlightRig(model, f, size, seed) {
       // the thigh through 60 degrees and keep the hock below the tail.
       // Braking opens the tuck before speed falls. Keep the smaller in-flight
       // sway until the airspeed actually drops, especially on short knee arcs.
-      const swing=1-Math.max(.49*s.forward,.7*glide);
+      const swing=2.15*(1-.36*Math.max(s.forward,glide));
       const kick=sign===1?12.3:9.1, claw=sign===1?8.6:13.2;
       articulate(hind,0,'Hind_Thigh'+suffix,legAngle(tuck,-44,16)+.128*swing*hind.upper+rage*.49*Math.sin(kick*shake+sign),sign*.10*turn+.045*hind.out);
       // The knee's entire tuck is only six degrees. Leave room for it
       // to extend visibly even when the swing opposes braking.
-      articulate(hind,1,'Hind_Shin'+suffix,legAngle(tuck,-24,-18)-(.112-.042*Math.max(0,s.forward))*swing*hind.lower-rage*.28*Math.sin(kick*(shake-.085)+sign));
+      articulate(hind,1,'Hind_Shin'+suffix,legAngle(tuck,-24,-18)-(.125-.02*Math.max(0,s.forward))*swing*hind.lower-rage*.28*Math.sin(kick*(shake-.085)+sign));
       articulate(hind,2,'Hind_Ankle'+suffix,.107*swing*hind.end);
       articulate(hind,3,'Hind_Foot'+suffix,legAngle(tuck,-39,32)+.099*swing*hind.tip);
       // The front elbows bend the other way. Fold the shins back against
@@ -502,10 +508,10 @@ function createFlightRig(model, f, size, seed) {
     scan(s,-.10*s.lift*s.detail-rage*.42,-.10*s.lead*s.detail+rage*.32*Math.sin(10*shake),
       -.07*s.lift*s.detail-rage*(.35+.19*Math.cos(14*shake)),-.075*s.lead*s.detail+rage*.42*Math.sin(10*shake-.6));
     const tail=s.tail*s.detail;
-    const sway=s.detail*(1-.65*tuck)*(1-s.load), t=1.67*s.time;
-    flex('Tail1',-.10*s.lift*s.detail,0,-.075*turn+.036*sway*Math.sin(t));
-    flex('Tail3',-.065*s.lift*s.detail,0,-.04*(turn+tail)+.047*sway*Math.sin(t-.68));
-    flex('Tail5',.035*s.lift*s.detail,0,-.065*tail+.06*sway*Math.sin(t-1.36));
+    const sway=s.detail*(1-.3*tuck)*(1-.92*Math.min(1,s.load)), t=1.67*s.time, h=1.13*s.time+.6;
+    flex('Tail1',-.10*s.lift*s.detail+.05*sway*Math.sin(h),0,-.075*turn+.085*sway*Math.sin(t));
+    flex('Tail3',-.065*s.lift*s.detail+.075*sway*Math.sin(h-1.1),0,-.04*(turn+tail)+.13*sway*Math.sin(t-1));
+    flex('Tail5',.035*s.lift*s.detail+.10*sway*Math.sin(h-2.2),0,-.065*tail+.18*sway*Math.sin(t-2));
   }
   function bird(s) {
     const turn=s.turnLag*s.detail;
@@ -517,7 +523,7 @@ function createFlightRig(model, f, size, seed) {
       const inside=Math.max(0,-turn*sign), outside=Math.max(0,turn*sign);
       const fold=span*s.detail+.205*inside-.09*outside;
       const trim=(.10*outside-.085*inside+float);
-      const wing=wings[suffix], leg=legs[suffix], swing=1-Math.max(.5*s.forward,.7*s.glide);
+      const wing=wings[suffix], leg=legs[suffix], swing=1.9*(1-.36*Math.max(s.forward,s.glide));
       bend('Wing_Arm'+suffix,.021*wing.upper,sign*trim,sign*fold);
       bend('Wing_Fore'+suffix,.032*wing.lower,sign*(.035*outside-.05*inside),sign*fold*.53);
       bend('Wing_Hand'+suffix,.018*turn+.045*wing.end,sign*trim*.42,sign*(fold*.32-.045*s.lift));
@@ -529,8 +535,8 @@ function createFlightRig(model, f, size, seed) {
       articulate(leg,3,'Toes'+suffix,legAngle(tuck,7,65)+.115*swing*leg.tip,0,sign*.06*turn);
     }
     scan(s,-.11*s.lift*s.detail,-.12*s.lead*s.detail,.22*s.pitch.x,-.08*s.lead*s.detail);
-    const sway=.09*(1-.68*tuck)*(1-s.load)*Math.sin(2.33*s.time);
-    flex('Tail',(.18*s.brake-.12*s.lift)*s.detail,-.14*turn,(sway-.16*s.tail)*s.detail);
+    const calm=(1-.35*tuck)*(1-.92*Math.min(1,s.load)), sway=.15*calm*Math.sin(2.33*s.time);
+    flex('Tail',(.18*s.brake-.12*s.lift+.075*calm*Math.sin(1.61*s.time+.8))*s.detail,-.14*turn+.07*calm*s.detail*Math.sin(1.27*s.time),(sway-.16*s.tail)*s.detail);
   }
   function airplane(s) {
     // Both wings rotate about their matching hinge pins. Roll is controlled by
