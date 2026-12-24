@@ -51,7 +51,7 @@ const AttackSound = (() => {
   function start(id) {
     stop();dragon=id==='dragon';FlightAudio.combat(true);
     const a=audio();
-    if(a)bus(a);
+    if(a){bus(a);if(!dragon)load(a);}
     if(dragon)roar(true);else report('open');
   }
   function stop(){
@@ -93,7 +93,7 @@ const AttackSound = (() => {
       f={a,v};
       missiles.set(m,f);
       f.roar=a.layer(v,air,480);f.rush=a.layer(v,air,2100,'bandpass');
-      a.swell(v,air,1.15,5300,1,.008,.22);
+      if(!play(a,bus(a),'launch',.95,0,.93+Math.random()*.16))a.swell(v,air,1.15,5300,1,.008,.22);
     }
     f.next=m.age+.05;
     const u=m.age/m.duration,dx=m.end.x-m.start.x,dy=m.end.y-m.start.y,dz=m.end.z-m.start.z;
@@ -116,49 +116,47 @@ const AttackSound = (() => {
       if(!motorWarning){motorWarning=true;console.warn('Missile audio unavailable',error);}
     }
   }
-  function bombBlast(a,v,volume,delay){
-    const at=a.ctx.currentTime+delay,air=a.airBuffer();
-    const blast=a.gain(v.input,volume);
-    // A steep pressure front falls into sub-bass. Its second harmonic carries
-    // the impact on small speakers that can't reproduce the fundamental.
-    for(const harmonic of [1,2]){
-      const osc=a.track(v,a.ctx.createOscillator()),g=a.gain(blast,0);
-      osc.frequency.setValueAtTime(136*harmonic,at);
-      osc.frequency.exponentialRampToValueAtTime(51*harmonic,at+.11);
-      osc.frequency.exponentialRampToValueAtTime(31*harmonic,at+1.3);
-      g.gain.setValueAtTime(0,at);
-      g.gain.linearRampToValueAtTime(harmonic===1?.96:.32,at+.012);
-      g.gain.exponentialRampToValueAtTime(.001,at+(harmonic===1?1.75:.94));
-      osc.connect(g);osc.start(at);osc.stop(at+1.8);
+  // Recordings made for the game (tmp/F28/blasts.cjs), kept outside the small shared cache.
+  const takes=new Map(),loading=new Set();
+  function load(a){
+    for(const name of ['launch','blast1','blast2','nuke']){
+      if(takes.has(name)||loading.has(name))continue;
+      loading.add(name);
+      fetch('flyers/sounds/'+name+'.mp3').then(r=>{if(!r.ok)throw Error('Missing audio');return r.arrayBuffer();})
+        .then(b=>a.ctx.decodeAudioData(b)).then(b=>takes.set(name,b)).catch(()=>{}).then(()=>loading.delete(name));
     }
-    // Different playback rates decorrelate the reflections and stretch the
-    // shared 2.9 s recording of white noise into a rolling five-second tail.
-    function wash(offset,level,cutoff,endHz,rate,rise,decay){
-      const t=at+offset,src=a.track(v,a.ctx.createBufferSource()),g=a.gain(blast,0);
-      const filter=a.filter(g,cutoff);
-      filter.frequency.setValueAtTime(cutoff,t);
-      filter.frequency.exponentialRampToValueAtTime(endHz,t+decay);
-      g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(level,t+rise);
-      g.gain.setTargetAtTime(0,t+rise,decay);
-      src.buffer=air;src.playbackRate.value=rate;src.connect(filter);
-      src.start(t);src.stop(t+rise+decay*6);
+  }
+  // Air swallows the crack and leaves the thud: the farther, the duller.
+  function play(a,v,name,volume,delay,rate=1,bright=1){
+    const b=takes.get(name);if(!b)return false;
+    const at=a.ctx.currentTime+delay,src=a.track(v,a.ctx.createBufferSource()),g=a.gain(v.input,volume);
+    src.buffer=b;src.playbackRate.value=rate;src.connect(a.filter(g,Math.min(19000,(650+17000*volume*volume)*bright)));src.start(at);
+    return true;
+  }
+  // A heavy body tearing through the air, lower as it drops away.
+  function falling(a,v,duration){
+    const at=a.ctx.currentTime;
+    for(const [from,to,q,level] of [[1250,310,7,2.2],[2600,700,3,.7],[420,150,1.2,1.2]]){
+      const src=a.track(v,a.ctx.createBufferSource()),g=a.gain(v.input,0),f=a.filter(g,from,'bandpass',q);
+      src.buffer=a.airBuffer();src.loop=true;src.connect(f);
+      f.frequency.setValueAtTime(from,at);f.frequency.exponentialRampToValueAtTime(to,at+duration);
+      g.gain.setValueAtTime(0,at);g.gain.linearRampToValueAtTime(level,at+.4);g.gain.linearRampToValueAtTime(level*.35,at+duration*.9);g.gain.linearRampToValueAtTime(0,at+duration);
+      src.start(at);src.stop(at+duration);
     }
-    wash(0,1.75,6200,850,1,.004,.075);
-    wash(.013,3.8,1350,210,.94,.028,.29);
-    wash(.17,2.2,850,150,.81,.045,.45);
-    wash(.04,5.1,185,82,.49,.095,.88);
-    wash(.57,3.2,140,56,.56,.21,.71);
   }
   function noise(kind,volume=1,delay=0,duration=0) {
     const a=audio();if(!a)return;
-    const cost={bomb:7,boom:4,alarm:5,incoming:2,pant:6,flare:2,whistle:2}[kind];
-    if(!cost||volume<.025||!room(cost,kind==='alarm'||kind==='incoming'))return;
+    const cost={bomb:1,fall:1,boom:1,alarm:5,incoming:2,pant:6,flare:2,whistle:3}[kind];
+    if(!cost||volume<.025||!room(cost,kind==='alarm'||kind==='incoming'||kind==='bomb'))return;
     const v=bus(a),hiss=(vol,hz,len,attack=.01,offset=0)=>a.swell(v,a.airBuffer(),vol*volume,hz,1,attack,len,0,delay+offset);
     const note=(from,to,vol,len,off=0)=>a.tone(v,from,to,vol*volume,delay+off,len);
-    if(kind==='bomb')return bombBlast(a,v,volume,delay);
+    if(kind==='bomb'&&play(a,v,'nuke',volume*1.5,delay,1,1.6))return;
+    if(kind==='fall'&&play(a,v,'blast2',volume*1.1,delay,.58))return;
+    if(kind==='boom'&&play(a,v,Math.random()<.5?'blast1':'blast2',volume*1.15,delay,.9+Math.random()*.22))return;
+    if(kind==='whistle')return falling(a,v,duration);
     if(kind==='flare'){hiss(.25,4400,.33);hiss(.22,3600,.36,.01,.08);}
-    if(kind==='whistle'){note(1450,230,.077,duration);note(1080,340,.035,duration*.98);}
-    if(kind==='boom'){
+    if(kind==='boom'||kind==='bomb'||kind==='fall'){
+      // Until the recordings have arrived.
       note(150,33,.6,1.3);hiss(.91,3100,.21);
       hiss(1.7,490,1.62,.049);hiss(.52,710,1,.04,.13);
     }

@@ -17,7 +17,7 @@ fetch('selection-data/country-meta.json').then(r=>r.ok?r.json():{}).then(j=>{met
 const panel=document.createElement('section');panel.id='find-panel';panel.className='box panel';panel.hidden=true;
 panel.setAttribute('aria-label','بحث');
 panel.innerHTML='<h2>بحث</h2><button data-close>سكّر</button>'+
- '<div class="explore-tabs"><button id="by-country" aria-pressed="true">الدول والمدن</button><button id="by-sight" aria-pressed="false">أماكن ومعالم</button></div><div id="country-pane">'+
+ '<div class="explore-tabs"><button id="by-country" aria-pressed="true">الدول والمدن</button><button id="by-sight" aria-pressed="false">أماكن ومعالم</button><button id="by-address" aria-pressed="false">بحث الخرائط</button></div><div id="country-pane">'+
  '<label for="find-country">دوّر على الدولة أو القارة (عربي أو إنجليزي)</label><input id="find-country" type="search" autocomplete="off" placeholder="مثلاً: السعودية، France، أفريقيا">'+
  '<div id="find-country-results" class="find-results"></div>'+
  '<div id="find-inside" hidden><div class="find-country-actions"><button id="find-fly" class="find-fly"></button><button id="find-sights">استكشف معالمها</button></div>'+
@@ -29,7 +29,10 @@ panel.innerHTML='<h2>بحث</h2><button data-close>سكّر</button>'+
  '<input id="sight-query" type="search" autocomplete="off" placeholder="برج إيفل، شلالات، Toronto">'+
  '<div class="explore-tabs"><select id="sight-scope" aria-label="نطاق البحث"><option value="near">الأقرب إليّ</option><option value="">حول العالم</option></select>'+
  '<select id="sight-filter" aria-label="نوع المكان"><option value="">كل الأنواع</option><option>طبيعة</option><option>آثار</option><option>عمارة</option><option>ثقافة</option><option>مدن</option><option>معالم أخرى</option></select></div>'+
- '<button id="sight-origin" hidden></button><div id="sight-status" role="status"></div><div id="sight-results"></div></div>';
+ '<button id="sight-origin" hidden></button><div id="sight-status" role="status"></div><div id="sight-results"></div></div>'+
+ '<form id="address-pane" hidden><label for="address-query">مسجد، محل، شارع، عنوان، إحداثيات، أو رابط من خرائط Google</label>'+
+ '<input id="address-query" type="search" dir="auto" enterkeyhint="search" autocomplete="off" maxlength="600" aria-controls="address-results" placeholder="دوّر متل خرائط Google">'+
+ '<button id="address-go" class="find-fly" type="submit">دوّر</button><div id="address-near" role="group" aria-label="قريب من هون"></div><div id="address-status" role="status"></div><div id="address-results"></div></form>';
 document.body.append(panel);panelIds.push('find-panel');
 panel.querySelector('[data-close]').onclick=()=>closePanels();
 const style=document.createElement('style');
@@ -46,7 +49,7 @@ style.textContent='#find-panel input{box-sizing:border-box;width:100%;padding:8p
  '#map-key .key-row.off{opacity:.45}#map-key .key-country{cursor:pointer}#map-key .key-city{padding-right:30px;font-size:13px}#map-key .key-city i{display:none}'+
  '#map-key .key-open{background:none;border:0;color:#9cd2ff;padding:0 2px;font-size:13px;cursor:pointer;flex:none}#map-key{max-width:260px}';
 document.head.append(style);
-style.textContent+='.explore-tabs{display:flex;gap:6px;margin:8px 0}.explore-tabs>*{flex:1;min-width:0;border-radius:10px;padding:8px;font:inherit;color:#eefaff;border:1px solid #467181;background:#122e40}#find-panel .explore-tabs [aria-pressed=true]{color:#092430;background:#82e4df;border-color:#82e4df;font-weight:bold}#sight-status{color:#adceda;font-size:13px;margin:8px 0}#sight-results{overflow:auto;max-height:43vh;overscroll-behavior:contain}.sight-row{display:flex;align-items:center;gap:6px;margin:5px 0;padding:9px;background:#122f40;border-radius:10px;border-inline-start:3px solid #61c6c7}.sight-row>div{flex:1;min-width:0;overflow-wrap:anywhere}.sight-row span{display:block;font-size:12px;color:#bfdde5}#find-panel .sight-row button{padding:7px;min-height:36px;font-size:13px}#find-panel .sight-row .sight-fly{background:#ffda91;color:#172533;border-color:#ffda91;font-weight:700}';
+style.textContent+='.explore-tabs{display:flex;gap:6px;margin:8px 0}.explore-tabs>*{flex:1;min-width:0;border-radius:10px;padding:8px;font:inherit;color:#eefaff;border:1px solid #467181;background:#122e40}#find-panel .explore-tabs [aria-pressed=true]{color:#092430;background:#82e4df;border-color:#82e4df;font-weight:bold}#address-pane[hidden]{display:none}#address-near{display:flex;gap:6px;overflow-x:auto;padding:2px 0 8px;scrollbar-width:thin}#find-panel #address-near button{flex:none;min-height:36px;padding:5px 11px;border-radius:18px;font-size:13px;white-space:nowrap}#find-panel .guess{display:flex;width:100%;gap:9px;align-items:center;text-align:start;min-height:46px;padding:7px 9px;background:transparent;border:0;border-bottom:1px solid var(--rule,#ffffff22);border-radius:0;font-size:14.5px}#find-panel .guess>span{flex:1;min-width:0;overflow-wrap:anywhere}#find-panel .guess small{display:block;margin:0}#find-panel .show-all{width:100%;min-height:43px;margin:0 0 8px}#address-pane #address-go{min-height:43px}#address-results{overflow:auto;max-height:43vh}#sight-status,#address-status{color:#adceda;font-size:13px;margin:8px 0}#sight-results{overflow:auto;max-height:43vh;overscroll-behavior:contain}.sight-row{display:flex;align-items:center;gap:6px;margin:5px 0;padding:9px;background:#122f40;border-radius:10px;border-inline-start:3px solid #61c6c7}.sight-row>div{flex:1;min-width:0;overflow-wrap:anywhere}.sight-row span{display:block;font-size:12px;color:#bfdde5}#find-panel .sight-row button{padding:7px;min-height:36px;font-size:13px}#find-panel .sight-row .sight-fly{background:#ffda91;color:#172533;border-color:#ffda91;font-weight:700}';
 
 const $f=id=>document.getElementById(id);
 const nameOf=iso=>(typeof COUNTRY==='object'&&COUNTRY[iso])||countryCatalogue.find(r=>r.iso===iso)?.name||iso;
@@ -336,7 +339,218 @@ new MutationObserver(releaseSearch).observe(panel,{attributes:true,attributeFilt
 query.oninput=()=>{seq++;clearTimeout(timer);timer=setTimeout(()=>searchSights(),150);};
 filter.onchange=()=>searchSights();
 scope.onchange=()=>{origin=null;searchSights();};
+// --- a street, an address or coordinates, like the box in Google Maps ---
+// Coordinates and full map links are read here; only names go out, once per Enter, to the
+// Google geocoder that comes with our Cesium key.
+const COORD='([-+]?\\d{1,3}(?:\\.\\d+)?)';
+function readCoordinates(text){
+ let t=String(text).trim();
+ try{t=decodeURIComponent(t);}catch{}
+ t=t.replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/٫/g,'.').replace(/[،؛;]/g,',').replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,'').replace(/−/g,'-');
+ const good=(lat,lon)=>{lat=+lat;lon=+lon;if(Math.abs(lat)>90&&Math.abs(lon)<=90)[lat,lon]=[lon,lat];return Math.abs(lat)<=90&&Math.abs(lon)<=180?{lat,lon}:null;};
+ if(/^(https?:\/\/|www\.|maps\.|goo\.gl)/i.test(t)){
+  // The pin itself first, then the point asked for, then the middle of the screen.
+  for(const re of [new RegExp('!3d'+COORD+'!4d'+COORD),new RegExp('[?&](?:q|query|ll|destination|daddr|center|viewpoint)=(?:loc:)?'+COORD+',[+\\s]*'+COORD),new RegExp('/(?:place|search|dir/[^/]*)/'+COORD+',[+\\s]*'+COORD),new RegExp('@'+COORD+','+COORD)]){const m=re.exec(t);if(m)return good(m[1],m[2]);}
+  return null;
+ }
+ let m=new RegExp('^\\(?'+COORD+'\\s*[,\\s]\\s*'+COORD+'\\)?$').exec(t);
+ if(m)return good(m[1],m[2]);
+ // 31°54'18"N 35°12'14"E, or 31.9N 35.2E
+ const part='(\\d{1,3}(?:\\.\\d+)?)\\s*°?\\s*(?:(\\d{1,2}(?:\\.\\d+)?)\\s*[\'’′])?\\s*(?:(\\d{1,2}(?:\\.\\d+)?)\\s*(?:["”″]|\'\'))?\\s*';
+ m=new RegExp('^'+part+'([NS])[,\\s]*'+part+'([EW])$','i').exec(t);
+ if(!m)return null;
+ const v=(d,a,b,s)=>(+d+(+a||0)/60+(+b||0)/3600)*(/[SW]/i.test(s)?-1:1);
+ return good(v(m[1],m[2],m[3],m[4]),v(m[5],m[6],m[7],m[8]));
+}
+const address=$f('address-query'),addressStatus=$f('address-status'),addressResults=$f('address-results'),found=new Map();
+let addressSeq=0,guessTimer,guessing=null;
+// Things people look for by kind. Open places come from OpenStreetMap through Photon (no key);
+// exact addresses from Google.
+const KINDS=[
+ {id:'mosque',icon:'🕌',name:'مساجد',words:'مسجد مساجد جامع جوامع mosque mosques',tags:['amenity:place_of_worship'],only:/مسجد|جامع|مصل|mosque|masjid|cami|mosqu/i},
+ {id:'food',icon:'🍽',name:'مطاعم',words:'مطعم مطاعم اكل restaurant restaurants food',tags:['amenity:restaurant','amenity:fast_food']},
+ {id:'cafe',icon:'☕',name:'قهوة',words:'قهوه كافيه كافيهات مقهي مقاهي cafe cafes coffee',tags:['amenity:cafe']},
+ {id:'pharmacy',icon:'💊',name:'صيدليات',words:'صيدليه صيدليات pharmacy pharmacies',tags:['amenity:pharmacy']},
+ {id:'hospital',icon:'🏥',name:'مستشفيات',words:'مستشفي مستشفيات عياده عيادات hospital hospitals clinic',tags:['amenity:hospital','amenity:clinic']},
+ {id:'shop',icon:'🛒',name:'سوبرماركت',words:'سوبرماركت بقاله بقالات ماركت دكان supermarket market grocery',tags:['shop:supermarket','shop:convenience']},
+ {id:'fuel',icon:'⛽',name:'بنزين',words:'بنزين كازيه كازيات وقود fuel gas petrol',tags:['amenity:fuel']},
+ {id:'hotel',icon:'🏨',name:'فنادق',words:'فندق فنادق اوتيل hotel hotels',tags:['tourism:hotel']},
+ {id:'school',icon:'🏫',name:'مدارس',words:'مدرسه مدارس school schools',tags:['amenity:school']},
+ {id:'uni',icon:'🎓',name:'جامعات',words:'جامعات university universities',tags:['amenity:university']},
+ {id:'bank',icon:'🏧',name:'بنوك وصرّاف',words:'بنك بنوك صراف bank banks atm',tags:['amenity:bank','amenity:atm']},
+ {id:'park',icon:'🌳',name:'حدائق',words:'حديقه حدائق منتزه park parks',tags:['leisure:park']},
+ {id:'church',icon:'⛪',name:'كنائس',words:'كنيسه كنائس church churches',tags:['amenity:place_of_worship'],only:/كنيس|دير|كاتدرائ|church|cathedral|chapel|monaster|saint|\bst\b/i},
+ {id:'police',icon:'🚓',name:'شرطة',words:'شرطه police',tags:['amenity:police']}];
+const plain=t=>norm(t).replace(/[أإآ]/g,'ا').replace(/ى/g,'ي').replace(/[^\p{L}\p{N} ]/gu,' ').replace(/ +/g,' ').trim();
+for(const k of KINDS)k.set=new Set(k.words.split(' ').map(plain));
+// "صيدلية قريبة", "مطاعم في نابلس", "hotels near me" -> what, and where.
+function readKind(text){
+ const words=text.trim().split(/ +/),first=plain(words[0]||''),k=KINDS.find(k=>k.set.has(first)||first.startsWith('ال')&&k.set.has(first.slice(2)));
+ if(!k)return null;
+ let rest=words.slice(1),asked=false;
+ while(rest.length&&/^(في|ب|قريب|قريبه|جنبي|جنب|حوالي|حوالين|حول|عندي|مني|من|هون|هنا|near|nearby|in|around|me|here|station)$/.test(plain(rest[0]))){rest.shift();asked=true;}
+ return {k,where:rest.join(' '),asked};
+}
+// Where the player is looking, rather than the spot under the aircraft.
+function lookedAt(){
+ const agl=Math.max(0,st.h-(Number.isFinite(ground)?ground:0)),d=Math.min(4000,st.look<-.05?agl/Math.tan(-st.look):4000);
+ return [st.lon+Math.sin(st.heading)*d/(111320*Math.max(.05,Math.cos(st.lat*Math.PI/180))),st.lat+Math.cos(st.heading)*d/111320];
+}
+const language=c=>c[0]>-18&&c[0]<61&&c[1]>11&&c[1]<38?'default':'en';
+async function openPlaces(path,signal){
+ for(let turn=0;;turn++){
+  const reply=await fetch('https://photon.komoot.io/'+path,{signal:signal||AbortSignal.timeout?.(12000)});
+  if(reply.ok)return (await reply.json()).features||[];
+  if(turn||reply.status!==503)throw Object.assign(Error('places '+reply.status),{statusCode:reply.status});
+  await new Promise(done=>setTimeout(done,450));
+ }
+}
+const KIND_NAME={highway:'شارع',place:'منطقة',shop:'محل',tourism:'سياحة',building:'مبنى',leisure:'ترفيه',railway:'محطة',aeroway:'مطار',natural:'طبيعة',office:'مكتب',historic:'أثري',boundary:'منطقة'};
+function openPlace(f){
+ const q=f.properties,c=f.geometry?.coordinates,x=q.extent;if(!c||!(q.name||q.street))return null;
+ const kind=KINDS.find(k=>k.tags.includes(q.osm_key+':'+q.osm_value)&&(!k.only||k.only.test(q.name||'')));
+ const size=x?greatCircle([x[0],x[1]],[x[2],x[3]]).km:0,area=size>4&&/^(place|boundary|natural)$/.test(q.osm_key);
+ const land=q.country==='الأراضي الفلسطينية'||q.countrycode==='PS'?'فلسطين':/[\u0600-\u06ffA-Za-z]/.test(q.country||'')?q.country:'';
+ return {ar:q.name||[q.street,q.housenumber].filter(Boolean).join(' '),en:null,c,kind:area?'مدينة':kind?kind.name:KIND_NAME[q.osm_key]||'مكان',icon:kind?.icon||(q.osm_key==='highway'?'🛣':'📍'),
+  country:[...new Set([q.name?q.street:'',q.city||q.county,land])].filter(v=>v&&v!==q.name).join('، ')||'OpenStreetMap',exact:!area,box:area&&size>45?[x[0],Math.min(x[1],x[3]),x[2],Math.max(x[1],x[3])]:null};
+}
+const once=list=>{const seen=[];return list.filter(p=>{if(!p||seen.some(o=>o.ar===p.ar&&greatCircle(o.c,p.c).km<.6))return false;seen.push(p);return true;});};
+async function googlePlaces(text){
+ let hits=found.get(text);if(hits)return hits;
+ const reply=await fetch('https://api.cesium.com/v1/geocode/search?geocoder=google&text='+encodeURIComponent(text),
+  {headers:{Authorization:'Bearer '+window.CESIUM_TOKEN},signal:AbortSignal.timeout?.(12000)});
+ if(!reply.ok)throw Object.assign(Error('geocode '+reply.status),{statusCode:reply.status});
+ hits=((await reply.json()).features||[]).map(x=>placeFrom(x,text)).filter(Boolean);
+ if(found.size>60)found.clear();found.set(text,hits);return hits;
+}
+function placeFrom(hit,text){
+ const b=hit.bbox,g=hit.geometry?.coordinates;if(!b&&!g)return null;
+ const c=b?[b[0]+((b[2]-b[0]+360)%360)/2,(b[1]+b[3])/2]:[g[0],g[1]];if(c[0]>180)c[0]-=360;
+ const size=b?greatCircle([b[0],b[1]],[b[2],b[3]]).km:0,label=hit.properties?.label||'';
+ // Google answers with the postal address; the name is what the player typed. A town needs
+ // a wider view than a house, and a country a map view.
+ return {ar:size>4&&label||text,en:null,c,kind:size>4?'مدينة':'عنوان',icon:'📍',country:size>4?'بحث Google':label||'بحث Google',exact:size<=4,box:size>45?b:null};
+}
+function goAddress(p){
+ clearPins();
+ if(!p.box){explorePlace(p,false);return;}
+ if(typeof stopTour==='function')stopTour();stopCityTour();
+ // The box as a ring of points, so a country across the 180° line keeps its shape.
+ const [w,s,e,n]=p.box,wide=(e-w+360)%360||360,ring=[];
+ for(let i=0;i<=12;i++)ring.push([w+wide*i/12,s],[w+wide*i/12,n]);
+ flyToFrame(DroneFrame.frame([{geometry:{type:'Polygon',coordinates:[ring]}}]));
+}
+// Results by kind stand on the map as pins until the player clears them.
+const pinBox=navBox();let mapPins=[];
+pinBox.arrow.textContent='📍';pinBox.x.title='امسح العلامات';pinBox.x.onclick=()=>clearPins();
+function clearPins(){for(const L of mapPins)dropMarker(L);mapPins=[];pinBox.box.hidden=true;}
+function showPins(list,k){
+ clearPins();if(typeof stopTour==='function')stopTour();stopCityTour();
+ const shown=list.slice(0,15);let w=180,e=-180,s=90,n=-90;
+ for(const p of shown){w=Math.min(w,p.c[0]);e=Math.max(e,p.c[0]);s=Math.min(s,p.c[1]);n=Math.max(n,p.c[1]);}
+ const c=[(w+e)/2,(s+n)/2],span=Math.max(greatCircle([w,c[1]],[e,c[1]]).km/Math.max(.6,innerWidth/innerHeight),greatCircle([c[0],s],[c[0],n]).km)*1000;
+ flyTo({lon:c[0],lat:c[1],h:tourHeight(...c)-450+Math.max(500,Math.min(120000,span*1.15+250)),heading:0,look:-1.5});
+ mapPins=shown.map(p=>markerLabel(k.icon+' '+p.ar,p.c[0],p.c[1],'found'));
+ pinBox.text.textContent=k.name+' · '+shown.length.toLocaleString('ar')+' عالخريطة';pinBox.box.hidden=false;
+}
+// Their heights are known only after the ground under them has loaded.
+setInterval(()=>{
+ if(!mapPins.length||document.hidden||flight)return;
+ for(const L of mapPins){const m=Cesium.Cartographic.fromCartesian(L.pos),g=tiles?.getHeight?.(new Cesium.Cartographic(m.longitude,m.latitude),scene);
+  if(Number.isFinite(g)&&g>-450&&g<9000&&Math.abs(m.height-g-12)>6)L.pos=Cesium.Cartesian3.fromRadians(m.longitude,m.latitude,g+12);}
+},1500);
+async function searchKind(k,c,where){
+ const mine=++addressSeq;stopGuessing();addressResults.replaceChildren();
+ addressStatus.textContent='عم ندوّر على '+k.name+(where?' حوالين '+where:' قريبة')+'…';
+ let list=[];
+ try{
+  for(const radius of [3,12,40]){
+   const features=await openPlaces('reverse?lon='+c[0].toFixed(5)+'&lat='+c[1].toFixed(5)+'&radius='+radius+'&limit='+(k.only?50:25)+'&lang='+language(c)+k.tags.map(t=>'&osm_tag='+t).join(''));
+   if(mine!==addressSeq)return;
+   list=once(features.filter(f=>f.properties.name&&(!k.only||k.only.test(f.properties.name))).map(openPlace));
+   if(list.length>=5)break;
+  }
+ }catch(error){if(mine===addressSeq)addressStatus.textContent=failure(error);return;}
+ if(panel.hidden||$f('address-pane').hidden)return;
+ if(!list.length){addressStatus.textContent='ما لقينا '+k.name+' مسجّلة'+(where?' حوالين '+where:' قريبة من هون')+'.';return;}
+ for(const p of list)p.km=greatCircle(p.c,c).km;list.sort((a,b)=>a.km-b.km);list=list.slice(0,25);
+ addressStatus.textContent=k.name+(where?' حوالين '+where:' قريبة من المكان اللي قدّامك')+' · الأقرب أول';
+ const all=action('📍 فرجيني إياهم عالخريطة',()=>showPins(list,k));all.className='find-fly show-all';addressResults.append(all);
+ for(const p of list)addressResults.append(resultCard(p,p.km));
+}
+function resultCard(p,km){const card=sightCard(p,km);card.querySelector('.sight-fly').onclick=()=>goAddress(p);return card;}
+const failure=error=>error?.statusCode===429?'وصلنا حد البحث لهلأ. جرّب بعد شوي، أو استعمل إحداثيات.':'ما قدرنا نوصل لخدمة البحث. تأكّد من الاتصال وجرّب كمان مرة.';
+function stopGuessing(){clearTimeout(guessTimer);guessing?.abort();guessing=null;}
+// Suggestions while typing, the closest first.
+function guess(){
+ stopGuessing();const text=address.value.trim(),mine=++addressSeq;
+ addressStatus.textContent='';if(text.length<3||readCoordinates(text)||/^https?:|goo\.gl|^www\./i.test(text)){addressResults.replaceChildren();return;}
+ guessTimer=setTimeout(async()=>{
+  const c=lookedAt(),stop=guessing=new AbortController();
+  try{
+   const list=once((await openPlaces('api/?limit=9&lon='+c[0].toFixed(3)+'&lat='+c[1].toFixed(3)+'&lang='+(/[\u0600-\u06ff]/.test(text)?'default':language(c))+'&q='+encodeURIComponent(text),stop.signal)).map(openPlace)).slice(0,6);
+   if(mine!==addressSeq)return;
+   const k=readKind(text),rows=[];
+   if(k&&!k.where)rows.push(guessRow(k.k.icon,k.k.name+' قريبة','حوالين المكان اللي قدّامك',()=>searchKind(k.k,lookedAt())));
+   for(const p of list)rows.push(guessRow(p.icon,p.ar,p.country+' · '+distanceText(greatCircle(p.c,[st.lon,st.lat]).km),()=>goAddress(p)));
+   addressResults.replaceChildren(...rows);
+  }catch{} // Enter still searches
+ },260);
+}
+function guessRow(icon,name,note,run){
+ const b=action('',run),i=document.createElement('i'),t=document.createElement('span'),n=document.createElement('bdi'),d=document.createElement('small');
+ b.className='guess';i.textContent=icon;i.setAttribute('aria-hidden','true');i.style.fontStyle='normal';n.textContent=name;d.textContent=note;t.append(n,d);b.append(i,t);return b;
+}
+async function searchAddress(){
+ stopGuessing();const text=address.value.trim(),mine=++addressSeq;addressResults.replaceChildren();
+ if(!text){addressStatus.textContent='اكتب اسم مكان أو شارع، أو الصق إحداثيات.';return;}
+ const at=readCoordinates(text);
+ if(at){addressStatus.textContent='';goAddress({ar:'\u2066'+at.lat.toFixed(5)+', '+at.lon.toFixed(5)+'\u2069',en:null,c:[at.lon,at.lat],kind:'إحداثيات',country:'نقطة محدّدة',exact:true});return;}
+ if(/^https?:|goo\.gl|^www\./i.test(text)){addressStatus.textContent='هالرابط ما فيه إحداثيات. افتحه بالمتصفّح وانسخ الرابط الطويل، أو اكتب اسم المكان.';return;}
+ const ask=readKind(text);
+ if(ask&&!ask.where){searchKind(ask.k,lookedAt());return;}
+ addressStatus.textContent='عم ندوّر…';
+ let hits=[];
+ try{
+  if(ask){
+   // "مسجد النصر نابلس" is one mosque, "صيدلية رام الله" is any pharmacy there. Google
+   // guesses wildly at the second kind, so its answer must be near the place named.
+   const [there,named]=await Promise.all([googlePlaces(ask.where),ask.asked?[]:googlePlaces(text)]);
+   if(mine!==addressSeq)return;
+   hits=named.filter(p=>p.exact&&(!there.length||greatCircle(p.c,there[0].c).km<60));
+   if(!hits.length&&there.length){
+    // The middle of a big city's outline can be its harbour: take its marked centre.
+    if(there[0].kind==="مدينة"){const c=(await openPlaces('api/?limit=1&lang=en&osm_tag=place:city&osm_tag=place:town&lon='+there[0].c[0].toFixed(3)+'&lat='+there[0].c[1].toFixed(3)+'&q='+encodeURIComponent(there[0].ar.split(',')[0])).catch(()=>[]))[0]?.geometry?.coordinates;if(mine!==addressSeq)return;if(c&&greatCircle(c,there[0].c).km<150)there[0].c=c;}
+    searchKind(ask.k,there[0].c,ask.where);return;}
+  }else hits=await googlePlaces(text);
+  if(!hits.length){const c=lookedAt();hits=once((await openPlaces('api/?limit=8&lon='+c[0].toFixed(3)+'&lat='+c[1].toFixed(3)+'&lang='+(/[\u0600-\u06ff]/.test(text)?'default':'en')+'&q='+encodeURIComponent(text))).map(openPlace));}
+ }catch(error){if(mine===addressSeq)addressStatus.textContent=failure(error);return;}
+ if(mine!==addressSeq||panel.hidden||$f('address-pane').hidden)return;
+ if(!hits.length){addressStatus.textContent='ما لقينا هالمكان. اكتب اسمه كامل مع المدينة، مثلاً: مسجد النصر نابلس.';return;}
+ addressStatus.textContent='نتائج البحث';
+ for(const p of hits.slice(0,8))addressResults.append(resultCard(p,greatCircle(p.c,[st.lon,st.lat]).km));
+ if(hits.length===1)goAddress(hits[0]);
+}
+for(const k of KINDS)$f('address-near').append(action(k.icon+' '+k.name,()=>{address.value='';searchKind(k,lookedAt());}));
+$f('address-pane').onsubmit=e=>{e.preventDefault();searchAddress();};
+address.oninput=guess;
+address.onkeydown=e=>{if(e.key==='ArrowDown'){const b=addressResults.querySelector('button');if(b){e.preventDefault();b.focus();}}};
+addressResults.onkeydown=e=>{
+ if(e.key!=='ArrowDown'&&e.key!=='ArrowUp')return;
+ const all=[...addressResults.querySelectorAll('.guess')],i=all.indexOf(document.activeElement);if(i<0)return;
+ e.preventDefault();(e.key==='ArrowDown'?all[i+1]:all[i-1]||address)?.focus();
+};
+
+function showAddress(on){
+ $f('address-pane').hidden=!on;$f('by-address').setAttribute('aria-pressed',String(on));
+ if(!on)return;
+ $f('country-pane').hidden=$f('sight-pane').hidden=true;
+ $f('by-country').setAttribute('aria-pressed','false');$f('by-sight').setAttribute('aria-pressed','false');
+ releaseSearch();if(!coarse){address.focus();address.select();}
+}
+$f('by-address').onclick=()=>showAddress(true);
 function switchFind(sights,reset=false){
+ showAddress(false);
  $f('country-pane').hidden=sights;$f('sight-pane').hidden=!sights;
  $f('by-country').setAttribute('aria-pressed',String(!sights));$f('by-sight').setAttribute('aria-pressed',String(sights));
  if(sights){
@@ -357,9 +571,9 @@ $f('find-sights').onclick=()=>switchFind(true,true);
 $f('by-country').onclick=()=>switchFind(false);$f('by-sight').onclick=()=>switchFind(true);
 function openFind(){
  togglePanel('find-panel');if(panel.hidden)return;
- switchFind(!$f('sight-pane').hidden);
+ if(!$f('address-pane').hidden)showAddress(true);else switchFind(!$f('sight-pane').hidden);
 }
-const btn=document.createElement('button');btn.textContent='🔍 بحث';btn.title='بحث عن دولة أو قارة أو مدينة أو معلم — / أو T';btn.onclick=openFind;
+const btn=document.createElement('button');btn.textContent='🔍 بحث';btn.title='بحث عن دولة أو مدينة أو معلم أو شارع أو إحداثيات — / أو T';btn.onclick=openFind;
 document.getElementById('tools').prepend(btn);
 shortcuts.Slash=openFind;shortcuts.KeyT=openFind;
 

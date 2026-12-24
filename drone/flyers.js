@@ -42,23 +42,97 @@ function flameImage() {
   g.fillStyle = r; g.fillRect(0,0,64,64);
   return flameSprite = c.toDataURL();
 }
-// The scene clock is stopped in this game, so Cesium particle systems would never emit. The flame is a
-// short row of glowing sprites behind each jet instead, flickering and stretching with speed.
+// Exhaust: nested cones of light, brightest where the eye looks through most gas,
+// with streaks running back and shock diamonds in a hard-pushed jet. Light with a
+// little body, so it stays orange over a sunlit city instead of washing out.
 let flameBillboards = null;
-const FLAME_PUFFS = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 5 : 7;
+const plumePool = [];
+function plumeShape() {
+  const position=[],normal=[],st=[],indices=[],around=20,along=14;
+  [1,.62,.30].forEach((size,layer)=>{
+    const first=position.length/3;
+    for(let i=0;i<=along;i++){
+      const t=i/along, r=size*(layer===2 ? (1-t)**.8 : (.94+.42*Math.sin(Math.min(1,t*2.2)*Math.PI*.5)*(1-layer*.4))*(1-t**1.7)**.8);
+      for(let k=0;k<=around;k++){
+        const a=k/around*Math.PI*2;
+        position.push(t*(layer===2 ? .72 : layer===1 ? .86 : 1),r*Math.cos(a),r*Math.sin(a));
+        normal.push(0,Math.cos(a),Math.sin(a));st.push(layer+k/around*.98,t);
+      }
+    }
+    for(let i=0;i<along;i++)for(let k=0;k<around;k++){
+      const p=first+i*(around+1)+k,q=p+around+1;indices.push(p,q,p+1,p+1,q,q+1);
+    }
+  });
+  const A=Cesium.GeometryAttribute,F=Cesium.ComponentDatatype.FLOAT,values=new Float64Array(position);
+  return new Cesium.Geometry({attributes:{
+    position:new A({componentDatatype:Cesium.ComponentDatatype.DOUBLE,componentsPerAttribute:3,values}),
+    normal:new A({componentDatatype:F,componentsPerAttribute:3,values:new Float32Array(normal)}),
+    st:new A({componentDatatype:F,componentsPerAttribute:2,values:new Float32Array(st)})},
+    indices:new Uint16Array(indices),primitiveType:Cesium.PrimitiveType.TRIANGLES,boundingSphere:Cesium.BoundingSphere.fromVertices(values)});
+}
+function makePlume() {
+  const appearance=new Cesium.Appearance({translucent:true,closed:false,
+    material:new Cesium.Material({fabric:{uniforms:{seconds:0,power:0,axial:0},
+      source:'czm_material czm_getMaterial(czm_materialInput i){czm_material m=czm_getDefaultMaterial(i);m.diffuse=vec3(seconds,power,axial);return m;}'}}),
+    vertexShaderSource:`in vec3 position3DHigh;in vec3 position3DLow;in vec3 normal;in vec2 st;in float batchId;
+out vec3 v_eye;out vec3 v_n;out vec2 v_st;
+void main(){vec4 p=czm_computePosition();v_eye=(czm_modelViewRelativeToEye*p).xyz;v_n=czm_normal*normal;v_st=st;gl_Position=czm_modelViewProjectionRelativeToEye*p;}`,
+    fragmentShaderSource:`in vec3 v_eye;in vec3 v_n;in vec2 v_st;
+float h1(vec2 p){p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.3);return fract((p.x+p.y)*p.x*37.);}
+float nz(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+1.),f.x),f.y);}
+void main(){
+  czm_materialInput mi;vec3 u=czm_getMaterial(mi).diffuse;
+  float layer=floor(v_st.x),a=fract(v_st.x),t=v_st.y,power=u.y;
+  float face=abs(dot(normalize(v_n),normalize(v_eye)));
+  // End on, every wall is edge-on: let the gas itself show instead.
+  float body=mix(smoothstep(.0,.9,face)*face,.42,u.z);
+  float streak=nz(vec2(a*(layer<.5?9.:14.)*2.,t*3.-u.x*(9.+layer*4.)))*.6+nz(vec2(a*31.,t*8.-u.x*17.))*.4;
+  float fade=pow(1.-t,layer<.5?1.5:1.15)*smoothstep(0.,.03,t);
+  vec3 outer=mix(vec3(1.,.34,.04),vec3(.78,.10,.01),t),mid=mix(vec3(1.,.62,.18),vec3(1.,.36,.05),t);
+  vec3 hot=mix(vec3(.72,.82,1.),vec3(1.,.86,.55),smoothstep(0.,.35,t));
+  vec3 c=layer<.5?outer:layer<1.5?mid:hot;
+  float diamonds=layer>.5?pow(.5+.5*cos(t*38.-.6),5.)*smoothstep(.45,.9,power)*(1.-t):0.;
+  float g=body*fade*(.35+.9*streak)*(layer<.5?.62:layer<1.5?.75:.95)*(.45+.75*power)+diamonds*body*.55;
+  out_FragColor=vec4(c*min(1.5,g*2.7),min(.93,g*1.35));
+}`,
+    renderState:{depthTest:{enabled:true},depthMask:false,cull:{enabled:false},blending:Cesium.BlendingState.PRE_MULTIPLIED_ALPHA_BLEND}});
+  const plume=new Cesium.Primitive({geometryInstances:new Cesium.GeometryInstance({geometry:plumeShape()}),appearance,
+    asynchronous:false,allowPicking:false,compressVertices:false,shadows:Cesium.ShadowMode.DISABLED,show:false});
+  // Keep our blending: the translucent pass would replace it (order-independent).
+  const update=plume.update;
+  plume.update=function(frameState){
+    const first=frameState.commandList.length;update.call(this,frameState);
+    for(let i=first;i<frameState.commandList.length;i++)frameState.commandList[i].pass=Cesium.Pass.OPAQUE;
+  };
+  return scene.primitives.add(plume);
+}
+const plumeX=new Cesium.Cartesian3(), plumeY=new Cesium.Cartesian3(), plumeZ=new Cesium.Cartesian3(), plumeEye=new Cesium.Cartesian3();
+function setPlume(plume,from,to,radius,seconds,power,eye) {
+  const V=Cesium.Cartesian3,length=Math.max(1e-4,V.distance(from,to));
+  V.divideByScalar(V.subtract(to,from,plumeX),length,plumeX);
+  V.normalize(V.cross(plumeX,V.normalize(from,plumeEye),plumeY),plumeY);V.cross(plumeX,plumeY,plumeZ);
+  const m=plume.modelMatrix;
+  for(const [k,v,size] of [[0,plumeX,length],[4,plumeY,radius],[8,plumeZ,radius]]){m[k]=v.x*size;m[k+1]=v.y*size;m[k+2]=v.z*size;m[k+3]=0;}
+  m[12]=from.x;m[13]=from.y;m[14]=from.z;m[15]=1;
+  V.normalize(V.subtract(from,eye,plumeEye),plumeEye);
+  const u=plume.appearance.material.uniforms,look=Math.abs(V.dot(plumeEye,plumeX));
+  u.seconds=seconds%100;u.power=power;u.axial=look*look*look;
+}
 function clearJets() {
   if (flameBillboards) flameBillboards.removeAll();
+  for (const p of plumePool) p.show=false;
   flyerJets = [];
 }
 function makeJets(f) {
   clearJets();
   if (!(f.jets || []).length) return;
   if (!flameBillboards) flameBillboards = scene.primitives.add(new Cesium.BillboardCollection({blendOption: Cesium.BlendOption.TRANSLUCENT}));
-  for (const offset of f.jets) {
-    const puffs = [];
-    for (let i = 0; i < FLAME_PUFFS; i++) puffs.push(flameBillboards.add({image: flameImage(), sizeInMeters: true, width: 1, height: 1, show: false}));
-    flyerJets.push({offset, puffs});
-  }
+  f.jets.forEach((offset,i) => {
+    const plume=plumePool[i] ||= makePlume();
+    // After the model, so the flame lies over the tail only where it really is nearer.
+    scene.primitives.raiseToTop(plume);
+    flyerJets.push({offset,plume,glow:flameBillboards.add({image:flameImage(),sizeInMeters:true,width:1,height:1,show:false})});
+  });
 }
 
 // Place the selected model each frame. Only the small drone uses the rotor path.
@@ -118,6 +192,10 @@ async function setFlyer(id, save) {
     scene.primitives.add(m);
     await new Promise((ok, fail) => { if (m.ready) ok(); else { m.readyEvent.addEventListener(ok); m.errorEvent?.addEventListener(fail); } });
     if (requestedFlyer.f!==f) { scene.primitives.remove(m); return; }
+    // The fire glow tints the dragon. Its first tint rebuilt all seven of its shaders (a
+    // 2.6 s freeze on entering attack mode), so build them with a tint from the start.
+    if (f.id==='dragon') m.color=Cesium.Color.WHITE.clone();
+    if (typeof poseBonesOnce==='function') poseBonesOnce(m);
     const nextRig=createFlightRig(m,f,flyerUserSize);
     if(nextRig && flightRig && !panelOpen()) FlyerMotion.carry(nextRig.state,flightRig.state);
     if (f.clip) {
@@ -194,7 +272,13 @@ let flyerCreditLine = null;
   const row = document.createElement('div'); row.className = 'view-options flyer-options'; row.setAttribute('role', 'group'); row.setAttribute('aria-label', 'شو بدك تطير');
   for (const f of FLYERS) {
     const b = document.createElement('button'); b.type = 'button'; b.dataset.id = f.id; b.textContent = f.name;
-    b.title=f.name; b.onclick = () => { returnToFlight(); if (drone && !flyerLoading && f === flyerCur) playFlyerVoice(); else setFlyer(f.id, true); };
+    b.title=f.name; // Choosing is starting: the panel closes and the keys fly straight away.
+    b.onclick = () => {
+      returnToFlight();
+      if (drone && !flyerLoading && f === flyerCur) playFlyerVoice(); else setFlyer(f.id, true);
+      closePanels();
+      if (!matchMedia('(pointer: coarse)').matches) try { document.body.requestPointerLock?.()?.catch?.(() => {}); } catch (_) {}
+    };
     row.append(b); flyerButtons.push(b);
   }
   flyerCreditLine = document.createElement('p'); flyerCreditLine.className = 'set-note';

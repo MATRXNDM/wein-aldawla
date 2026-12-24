@@ -25,12 +25,12 @@ const FlyerMotion = (() => {
   // Anchors are in Cesium's model space (forward, left, up), measured from these GLBs.
   // span is the length / wingspan / height in file units, frame is the desired fraction of the short edge.
   const profiles = {
-    dragon: {span:9.7, frame:.268, limit:.80, x:0, z:3.22, bank:45, climb:23, yaw:14, response:11.7, tilt:4,
+    dragon: {span:9.7, frame:.268, limit:.80, x:0, z:3.22, bank:45, climb:23, yaw:24, response:11.7, tilt:4,
       duration:1.2, down:.57, recovery:1, open:.63, beat:.87, group:2, rest:1.35},
-    eagle:{span:2.1,frame:.22,limit:.79,x:.05,z:.564,bank:50,climb:24,yaw:16,response:15,tilt:3,
+    eagle:{span:2.1,frame:.22,limit:.79,x:.05,z:.564,bank:50,climb:24,yaw:26,response:15,tilt:3,
       duration:1.05,down:.31,recovery:.81,open:.345,beat:1.19,group:2,rest:2.5},
-    mig23:  {span:16.7, frame:.425, limit:.84, x:-.55, z:1.92, bank:60, climb:29, yaw:8, response:14, tilt:-1.8},
-    soldier:{span:1.83, frame:.15, limit:.67, x:-.045, z:.975, bank:28, climb:14, yaw:14, response:12, tilt:70}
+    mig23:  {span:16.7, frame:.425, limit:.84, x:-.55, z:1.92, bank:60, climb:29, yaw:15, response:14, tilt:-1.8},
+    soldier:{span:1.83, frame:.15, limit:.67, x:-.045, z:.975, bank:30, climb:14, yaw:22, response:12, tilt:70}
   };
   const clamp = (v,lo=-1,hi=1) => Math.max(lo, Math.min(hi,v));
   const fade = (a,b,k,dt) => a+(b-a)*(-Math.expm1(-k*dt));
@@ -66,7 +66,7 @@ const FlyerMotion = (() => {
     if(animated && seed===undefined) seed=Math.floor(Math.random()*4294967296);
     return p ? {id,p,heading,size,seed,time:0,turn:0,forward:0,side:0,lift:0,power:0,air:0,load:0,fast:0,brake:0,accel:0,turnLag:0,tail:0,glide:0,sweep:0,prone:0,
       gaze:animated ? makeGaze(id,seed) : null,
-      lead:0,control:0,detail:1,coast:0,coastAge:0,entryRate:0,beats:0,phase:.06,stroke:false,returning:false,rate:1,roll:{x:0,v:0},pitch:{x:0,v:0},yaw:{x:0,v:0}} : null;
+      lead:0,back:0,control:0,detail:1,coast:0,coastAge:0,entryRate:0,beats:0,phase:.06,stroke:false,returning:false,rate:1,roll:{x:0,v:0},pitch:{x:0,v:0},yaw:{x:0,v:0}} : null;
   }
   // Pick a point to watch, then hold it. Only flight time advances this clock,
   // even if Cesium samples the same clip more than once in a frame.
@@ -177,7 +177,7 @@ const FlyerMotion = (() => {
       s.rate=0;
       return;
     }
-    const speed=p.beat+.14*s.power+.38*Math.max(0,s.lift)+.18*s.fast+.12*Math.abs(steer)-.12*s.glide;
+    const speed=p.beat+.14*s.power+.38*Math.max(0,s.lift)+.18*s.fast+.12*Math.abs(steer)-.12*s.glide+.34*s.back;
     s.rate=fade(s.rate,speed,11,dt);
     const prev=s.phase;
     const step=dt*s.rate/p.duration;
@@ -207,7 +207,9 @@ const FlyerMotion = (() => {
     const turn=!travel && Math.abs(dh)<.55 && dt>0 ? clamp(dh/dt/1.45,-1.6,1.6) : 0;
     s.turn=fade(s.turn,turn,13,dt);
     const f=vel.f/Math.max(1,speed), side=vel.s/Math.max(1,speed*.8), lift=vel.u/Math.max(1,climb);
-    const strength=reduced ? .23 : 1;
+    // Limbs, wings and pitch are the character's own pose, not camera motion. Windows
+    // with animation effects off used to cut all of them to a quarter here.
+    const strength=1;
     const air=Math.hypot(f,side*.85,lift*.8);
     // The first gear reaches full directional input. Higher gears still have their own pose.
     // Separate the initial impulse, sustained boost and braking so arms never snap on key-up.
@@ -228,13 +230,16 @@ const FlyerMotion = (() => {
     s.control=fade(s.control,intent,17,dt);
     const steer=clamp(.57*s.control+.27*s.side+.84*s.turn);
     s.lead=fade(s.lead,clamp(.81*intent+.72*s.turn),14,dt);
-    const forward=Math.max(0,s.forward), backwards=Math.min(0,s.forward);
+    const forward=Math.max(0,s.forward);
+    // Flying backwards is its own pose: rear up, cup the wings, swing the legs
+    // under the chest and keep the eyes ahead.
+    s.back=clamp(-s.forward,0);
     s.turnLag=fade(s.turnLag,steer,s.id==='dragon'?6.3:8.2,dt);
     s.tail=fade(s.tail,s.turnLag,3.4,dt);
     // The body bank is the character's own pose, not camera motion: keep it full under reduced motion.
     const roll=p.bank*steer*(1+.11*s.fast*(1-Math.abs(steer)));
-    s.detail=reduced ? .24 : 1;
-    let pitch=p.climb*s.lift - p.tilt*forward - 3*backwards;
+    s.detail=1;
+    let pitch=p.climb*s.lift - p.tilt*forward + (s.id==='mig23' ? 13 : 27)*s.back*strength;
     let yaw=p.yaw*clamp(.52*s.control+.44*s.side+.29*s.turn);
     s.time+=dt;
     s.stroke=s.returning=false;
@@ -252,7 +257,7 @@ const FlyerMotion = (() => {
       // banking, so reduced motion only damps the extra climb and brake response.
       const t=clamp((forward-.12)/.88,0);
       s.prone=t*t*(3-2*t)*(1-.18*s.brake);
-      pitch=(p.climb*s.lift-14*backwards-4*Math.max(0,-s.lift)+7*s.brake)*strength
+      pitch=(p.climb*s.lift+25*s.back-4*Math.max(0,-s.lift)+7*s.brake)*strength
         -(p.tilt+15*s.fast)*s.prone;
       pitch=Math.max(-87,pitch);
     }
@@ -387,6 +392,44 @@ function createFlightRig(model, f, size, seed) {
     clocks.push(l);
     return l;
   }
+  // Every limb also picks its own posture from time to time and holds it: one leg
+  // stretches out while the other folds or drops. Partners never choose the same
+  // one, and each has its own clock, so no two limbs read as a single piece.
+  // Degrees: upper, lower, end, sideways. Seen from behind, the sideways part and
+  // the difference in length matter more than any swing towards the camera.
+  const postures={
+    dragon:[[0,0,0,0],[23,17,12,5],[-20,-30,16,-2],[2,5,-6,17],[-30,24,-14,8],[12,-20,20,11]],
+    eagle:[[0,0,0,0],[24,14,10,4],[-16,-26,14,-1],[3,4,-8,15],[-27,20,-12,7],[10,-18,16,10]],
+    soldier:[[0,0,0,0],[4,46,14,4],[-15,24,-8,2],[9,-2,18,9],[-4,28,20,7]]
+  }[f.id];
+  const actors=[];
+  function posture(name,partner) {
+    const a={random:motionRandom(state.seed,name+'.posture'),at:.2,pick:0,partner,to:[0,0,0,0],now:[0,0,0,0]};
+    if(partner)partner.partner=a;
+    a.at+=a.random()*1.3;a.pace=2.6+1.7*a.random();actors.push(a);return a;
+  }
+  function act(s,dt) {
+    for(const a of actors) {
+      if(s.time>=a.at) {
+        let pick;do pick=Math.floor(a.random()*postures.length);
+        while(pick===a.pick||(a.partner&&pick===a.partner.pick));
+        a.pick=pick;
+        const size=.8+.35*a.random();
+        a.to=postures[pick].map(v=>v*size*Math.PI/180);
+        a.at=s.time+1.1+2.3*a.random();
+      }
+      // In a tuck there is less room, but the legs still do not match.
+      const room=s.detail*(1-.28*Math.max(0,s.forward))*(1-.25*Math.min(1,s.load));
+      for(let k=0;k<4;k++)a.now[k]+=(a.to[k]*room-a.now[k])*-Math.expm1(-a.pace*(1-.13*k)*dt);
+    }
+  }
+  const still={now:[0,0,0,0]},pose={};
+  if(postures) {
+    const human=f.id==='soldier',hip=human?'UpperLeg':eagle?'Thigh':'Hind_Thigh';
+    pose.leg_L=posture(hip+'_L');pose.leg_R=posture(hip+'_R',pose.leg_L);
+    if(f.id==='dragon'){pose.arm_L=posture('Fore_Thigh_L',pose.leg_R);pose.arm_R=posture('Fore_Thigh_R',pose.arm_L);}
+  }
+  const held=(kind,suffix)=>(pose[kind+suffix]||still).now;
   const pair=(names,rate,phase,lags)=>({
     _L:limb(names,'_L',rate,phase,lags),_R:limb(names,'_R',rate,phase+Math.PI,lags)
   });
@@ -420,7 +463,10 @@ function createFlightRig(model, f, size, seed) {
   const pelvis=soldier && joints.get('Hips')?.pose;
   function pilot(s) {
     const load=s.turnLag*s.detail, lift=s.lift*s.detail, brake=s.brake*s.detail;
-    const tuck=legTuck(s), reach=s.prone, g=s.gaze;
+    const tuck=legTuck(s), reach=s.prone, g=s.gaze, back=s.back*s.detail;
+    // Each arm reaches ahead or rests along the body on its own clock.
+    const flying=reach*s.detail*(1-Math.min(1,Math.abs(s.lead)*1.2));
+    const armRest=sign=>.5+.5*Math.max(-1,Math.min(1,2.6*Math.sin((sign>0 ? .62 : .43)*s.time+(state.seed%628)/100+(sign>0 ? 0 : 2.4))));
     const breathing=s.detail*Math.sin(.25*2*Math.PI*s.time), breath=.014*breathing;
     // Keep the tucked boots trailing just below the pack. Counter the hip
     // rotation at the waist so the shoulders still follow the full dive.
@@ -436,15 +482,16 @@ function createFlightRig(model, f, size, seed) {
     for (const sign of [-1,1]) {
       const suffix=sign===1?'_L':'_R', inside=Math.max(0,-sign*load);
       const arm=arms[suffix], leg=legs[suffix];
-      const spread=.49+.17*reach-.13*inside-.08*brake+.042*arm.out;
-      articulate(arm,0,'UpperArm'+suffix,.10-(2.75+.23*s.fast)*reach+(.19-.10*reach)*arm.upper+.11*inside,
-        -sign*spread,sign*(.06-.12*inside));
-      articulate(arm,1,'LowerArm'+suffix,-.52+.34*reach-.16*inside-(.17-.06*reach)*arm.lower,sign*.04);
+      const spread=.49+.17*reach-.13*inside-.08*brake+.042*arm.out-.34*back;
+      const rest=flying*armRest(sign),[a,b,c,d]=held('leg',suffix);
+      articulate(arm,0,'UpperArm'+suffix,.10-(2.75+.23*s.fast)*reach+(.19-.10*reach)*arm.upper+.11*inside+2.72*rest-.35*back,
+        -sign*(spread+.10*rest),sign*(.06-.12*inside));
+      articulate(arm,1,'LowerArm'+suffix,-.52+.34*reach-.16*inside-.12*rest-.4*back-(.17-.06*reach)*arm.lower,sign*.04);
       articulate(arm,2,'Hand'+suffix,-.10+.14*reach+(.15-.03*reach)*arm.end,sign*.05*inside,sign*(.16-.26*reach)+.05*arm.out);
-      articulate(leg,0,'UpperLeg'+suffix,legAngle(tuck,-8,25-9*s.fast)+(.18-.075*tuck)*leg.upper,
-        sign*(.055-.03*reach*s.fast)+.08*load+.031*leg.out);
-      articulate(leg,1,'LowerLeg'+suffix,legAngle(tuck,17,3)+.08*inside-(.17-.05*tuck)*leg.lower);
-      articulate(leg,2,'Foot'+suffix,legAngle(tuck,5,26)+(.16-.03*tuck)*leg.end,0,.045*leg.out);
+      articulate(leg,0,'UpperLeg'+suffix,legAngle(tuck,-8,25-9*s.fast)+(.18-.075*tuck)*leg.upper+a*.7-.42*back*(sign>0?1:.6),
+        sign*(.055-.03*reach*s.fast+d*.6)+.08*load+.031*leg.out);
+      articulate(leg,1,'LowerLeg'+suffix,legAngle(tuck,17,3)+.08*inside-(.17-.05*tuck)*leg.lower+Math.max(0,b)+back*(sign>0?.35:.75));
+      articulate(leg,2,'Foot'+suffix,legAngle(tuck,5,26)+(.16-.03*tuck)*leg.end+c,0,.045*leg.out);
     }
     if(packBase && pelvis) {
       M4.multiply(pelvis,joints.get('Spine').pose,packSpace);
@@ -460,12 +507,12 @@ function createFlightRig(model, f, size, seed) {
     // The neck weaves on its own slow clock, apart from where the eyes look.
     const weave=(eagle ? .03 : .085)*s.detail*(1-.7*Math.min(1,Math.abs(s.lead)));
     neckPitch+=weave*.7*Math.sin(1.37*s.time+1);
-    const neck=.32*g.neckYaw+neckYaw+weave*Math.sin(.93*s.time), head=.68*g.yaw+g.twist+headYaw;
+    const neck=.32*g.neckYaw+neckYaw+weave*Math.sin(.93*s.time), head=(eagle ? 1.12 : .9)*g.yaw+g.twist+headYaw;
     const sin=eagle ? .231 : .829, cos=eagle ? .973 : .559;
     flex('Neck1',neckPitch+.32*g.neckPitch,-neck*(eagle ? .643 : .139),neck*(eagle ? .766 : .990));
     // Keep a flick towards an already-held side inside the head's turn
     // envelope. The neck still supplies the rest of the sideways look.
-    const yaw=limit(head*cos+g.tilt*sin,-.39,.39);
+    const yaw=limit(head*cos+g.tilt*sin,eagle?-.56:-.46,eagle?.56:.46);
     flex('Head',headPitch+.68*g.pitch+(eagle ? 0 : g.nod),-head*sin+g.tilt*cos,yaw,.12+.04*Math.abs(s.lead));
   }
   function dragon(s) {
@@ -474,15 +521,16 @@ function createFlightRig(model, f, size, seed) {
     const wave=Math.cos((s.phase-.30)*Math.PI*2);
     const fast=s.fast, glide=s.glide;
     const tuck=legTuck(s);
-    const breath=.026*hover(s)*Math.sin(2.05*s.time);
+    const breath=.026*hover(s)*Math.sin(2.05*s.time), back=s.back*s.detail;
     for (const sign of [-1,1]) {
       const suffix=sign===1?'_L':'_R';
       const inside=Math.max(0,-turn*sign), outside=Math.max(0,turn*sign);
       // Open the outer wing into a bank. On a dive the elbows sweep back and the
       // wrists ease into a narrower arc. Never replace the original skin animation.
-      const sweep=s.detail*(.26*fast+.21*dive-.09*up-.12*s.brake)+.25*inside-.09*outside;
+      const sweep=s.detail*(.26*fast+.21*dive-.09*up-.12*s.brake-.30*back)+.25*inside-.09*outside;
       const trim=breath+s.detail*((s.coast>0 ? .026*Math.sin(2.1*s.time):0)-wave*(.16*fast+.21*glide)+.055*up)+.075*outside-.105*inside;
       const wing=wings[suffix], hind=legs[suffix], fore=arms[suffix];
+      const [a,b,c,d]=held('leg',suffix),[e,g,h,k]=held('arm',suffix);
       bend('Wing_Arm'+suffix,.045*turn+.023*wing.upper,sign*trim,sign*sweep);
       bend('Wing_Fore'+suffix,-.055*up*s.detail+.033*wing.lower,sign*(.48*trim+.035*turn),sign*(.36*sweep-.09*outside));
       bend('Wing_Hand'+suffix,.05*turn+.048*wing.end,sign*(.085*outside-.08*inside),sign*(.13*inside+.12*fast*s.detail));
@@ -492,30 +540,30 @@ function createFlightRig(model, f, size, seed) {
       // sway until the airspeed actually drops, especially on short knee arcs.
       const swing=2.15*(1-.36*Math.max(s.forward,glide));
       const kick=sign===1?12.3:9.1, claw=sign===1?8.6:13.2;
-      articulate(hind,0,'Hind_Thigh'+suffix,legAngle(tuck,-44,16)+.128*swing*hind.upper+rage*.49*Math.sin(kick*shake+sign),sign*.10*turn+.045*hind.out);
+      articulate(hind,0,'Hind_Thigh'+suffix,legAngle(tuck,-44,16)+.128*swing*hind.upper+a-.5*back+rage*.49*Math.sin(kick*shake+sign),sign*d+sign*.10*turn+.045*hind.out);
       // The knee's entire tuck is only six degrees. Leave room for it
       // to extend visibly even when the swing opposes braking.
-      articulate(hind,1,'Hind_Shin'+suffix,legAngle(tuck,-24,-18)-(.125-.02*Math.max(0,s.forward))*swing*hind.lower-rage*.28*Math.sin(kick*(shake-.085)+sign));
-      articulate(hind,2,'Hind_Ankle'+suffix,.107*swing*hind.end);
+      articulate(hind,1,'Hind_Shin'+suffix,legAngle(tuck,-24,-18)-(.125-.02*Math.max(0,s.forward))*swing*hind.lower+b+.32*back-rage*.28*Math.sin(kick*(shake-.085)+sign));
+      articulate(hind,2,'Hind_Ankle'+suffix,.107*swing*hind.end+c);
       articulate(hind,3,'Hind_Foot'+suffix,legAngle(tuck,-39,32)+.099*swing*hind.tip);
       // The front elbows bend the other way. Fold the shins back against
       // the upper legs and curl the claws under the chest.
-      articulate(fore,0,'Fore_Thigh'+suffix,legAngle(tuck,-42,-8)+.115*swing*fore.upper+rage*.44*Math.cos(claw*shake),sign*.12*turn+.042*fore.out,sign*.08*turn);
-      articulate(fore,1,'Fore_Shin'+suffix,legAngle(tuck,53,-24)-.122*swing*fore.lower-rage*.33*Math.cos(claw*(shake-.077)));
-      articulate(fore,2,'Fore_Ankle'+suffix,.098*swing*fore.end);
+      articulate(fore,0,'Fore_Thigh'+suffix,legAngle(tuck,-42,-8)+.115*swing*fore.upper+e*.8-.3*back+rage*.44*Math.cos(claw*shake),sign*k*.8+sign*.12*turn+.042*fore.out,sign*.08*turn);
+      articulate(fore,1,'Fore_Shin'+suffix,legAngle(tuck,53,-24)-.122*swing*fore.lower+g*.8-rage*.33*Math.cos(claw*(shake-.077)));
+      articulate(fore,2,'Fore_Ankle'+suffix,.098*swing*fore.end+h*.8);
       articulate(fore,3,'Fore_Foot'+suffix,legAngle(tuck,-47,80)+.118*swing*fore.tip);
     }
-    scan(s,-.10*s.lift*s.detail-rage*.42,-.10*s.lead*s.detail+rage*.32*Math.sin(10*shake),
-      -.07*s.lift*s.detail-rage*(.35+.19*Math.cos(14*shake)),-.075*s.lead*s.detail+rage*.42*Math.sin(10*shake-.6));
+    scan(s,-.10*s.lift*s.detail-rage*.42+.30*back,-.10*s.lead*s.detail+rage*.32*Math.sin(10*shake),
+      -.07*s.lift*s.detail+.16*back-rage*(.35+.19*Math.cos(14*shake)),-.075*s.lead*s.detail+rage*.42*Math.sin(10*shake-.6));
     const tail=s.tail*s.detail;
     const sway=s.detail*(1-.3*tuck)*(1-.92*Math.min(1,s.load)), t=1.67*s.time, h=1.13*s.time+.6;
-    flex('Tail1',-.10*s.lift*s.detail+.05*sway*Math.sin(h),0,-.075*turn+.085*sway*Math.sin(t));
-    flex('Tail3',-.065*s.lift*s.detail+.075*sway*Math.sin(h-1.1),0,-.04*(turn+tail)+.13*sway*Math.sin(t-1));
-    flex('Tail5',.035*s.lift*s.detail+.10*sway*Math.sin(h-2.2),0,-.065*tail+.18*sway*Math.sin(t-2));
+    flex('Tail1',-.10*s.lift*s.detail+.20*back+.05*sway*Math.sin(h),0,-.075*turn+.085*sway*Math.sin(t));
+    flex('Tail3',-.065*s.lift*s.detail+.24*back+.075*sway*Math.sin(h-1.1),0,-.04*(turn+tail)+.13*sway*Math.sin(t-1));
+    flex('Tail5',.035*s.lift*s.detail+.26*back+.10*sway*Math.sin(h-2.2),0,-.065*tail+.18*sway*Math.sin(t-2));
   }
   function bird(s) {
     const turn=s.turnLag*s.detail;
-    const span=s.fast*.14+.055*Math.max(0,-s.lift)-.075*s.brake;
+    const back=s.back*s.detail,span=s.fast*.14+.055*Math.max(0,-s.lift)-.075*s.brake-.26*back;
     const float=(s.coast>0 ? .024*s.detail : .032*hover(s))*Math.sin(2.2*s.time);
     const tuck=legTuck(s);
     for(const sign of [-1,1]) {
@@ -523,20 +571,21 @@ function createFlightRig(model, f, size, seed) {
       const inside=Math.max(0,-turn*sign), outside=Math.max(0,turn*sign);
       const fold=span*s.detail+.205*inside-.09*outside;
       const trim=(.10*outside-.085*inside+float);
-      const wing=wings[suffix], leg=legs[suffix], swing=1.9*(1-.36*Math.max(s.forward,s.glide));
+      const [a,b,c,d]=held('leg',suffix),wing=wings[suffix], leg=legs[suffix], swing=1.9*(1-.36*Math.max(s.forward,s.glide));
       bend('Wing_Arm'+suffix,.021*wing.upper,sign*trim,sign*fold);
       bend('Wing_Fore'+suffix,.032*wing.lower,sign*(.035*outside-.05*inside),sign*fold*.53);
       bend('Wing_Hand'+suffix,.018*turn+.045*wing.end,sign*trim*.42,sign*(fold*.32-.045*s.lift));
       // Fly pitches the hips 40 degrees and the thigh another 99. Even
       // at speed a negative correction keeps the talons below the feathers.
-      articulate(leg,0,'Thigh'+suffix,legAngle(tuck,-80,-15)+.092*swing*leg.upper,sign*.10*turn+.04*leg.out);
-      articulate(leg,1,'Shin'+suffix,legAngle(tuck,-12,-1)-.102*swing*leg.lower);
-      articulate(leg,2,'Tarsus'+suffix,.105*swing*leg.end);
+      articulate(leg,0,'Thigh'+suffix,legAngle(tuck,-80,-15)+.092*swing*leg.upper+a-.34*back,sign*d+sign*.10*turn+.04*leg.out);
+      articulate(leg,1,'Shin'+suffix,legAngle(tuck,-12,-1)-.102*swing*leg.lower+b+.2*back);
+      articulate(leg,2,'Tarsus'+suffix,.105*swing*leg.end+c);
       articulate(leg,3,'Toes'+suffix,legAngle(tuck,7,65)+.115*swing*leg.tip,0,sign*.06*turn);
     }
-    scan(s,-.11*s.lift*s.detail,-.12*s.lead*s.detail,.22*s.pitch.x,-.08*s.lead*s.detail);
+    scan(s,-.11*s.lift*s.detail+.22*back,-.12*s.lead*s.detail,
+      .22*s.pitch.x+.55*back-.055*s.detail*Math.sin(2*Math.PI*(s.phase-s.p.down+.22)-.5),-.08*s.lead*s.detail);
     const calm=(1-.35*tuck)*(1-.92*Math.min(1,s.load)), sway=.15*calm*Math.sin(2.33*s.time);
-    flex('Tail',(.18*s.brake-.12*s.lift+.075*calm*Math.sin(1.61*s.time+.8))*s.detail,-.14*turn+.07*calm*s.detail*Math.sin(1.27*s.time),(sway-.16*s.tail)*s.detail);
+    flex('Tail',(.18*s.brake+.42*s.back-.12*s.lift+.075*calm*Math.sin(1.61*s.time+.8))*s.detail,-.14*turn+.07*calm*s.detail*Math.sin(1.27*s.time),(sway-.16*s.tail)*s.detail);
   }
   function airplane(s) {
     // Both wings rotate about their matching hinge pins. Roll is controlled by
@@ -548,40 +597,34 @@ function createFlightRig(model, f, size, seed) {
     bend('Stabilizer_L',(elevator-differential)*s.detail);
     bend('Stabilizer_R',(elevator+differential)*s.detail);
   }
+  // The flame is a real cone of burning gas (flyers.js) fixed to the nozzle and
+  // pointing where the nozzle points. Sprites facing the camera used to cover the
+  // tail and the pilot's back, which looked like a hole through the model.
+  const nozzle=new C3(), tip=new C3();
   function exhaust(s) {
-    const power=s.power, jet=!soldier;
-    const active=model.show && (soldier || power>.035);
-    const fade=jet ? Math.min(1,Math.max(0,(power-.035)*4)) : 1;
-    const heat=Math.max(0,(power-.45)/.55);
-    const base=jet ? 1.23 : .122;
-    const length=jet ? .35+power*3.5 : .14+.18*power+.075*Math.max(0,s.lift);
+    const power=s.power, jet=!soldier, push=Math.max(power,.5*s.accel);
+    const length=jet ? .5+7.4*power*power+2.2*power : .34+.95*push+.25*Math.max(0,s.lift);
+    const radius=jet ? .50 : .068, on=model.show && (soldier || power>.05);
     for(let j=0;j<flyerJets.length;j++) {
-      const {offset:socket,puffs}=flyerJets[j];
-      const flicker=1+s.detail*(.045*Math.sin(37*s.time+j*2)+.027*Math.sin(s.time*23));
-      for(let i=0;i<puffs.length;i++) {
-        const b=puffs[i], u=i/(puffs.length-1);
-        b.show=active;
-        if (!active) continue;
-        const d=length*flicker*u;
-        offset.x=(socket[1]-d*(jet?1:.40))*model.scale;
-        offset.y=-socket[0]*model.scale;
-        offset.z=(socket[2]-d*(jet ? .04 : 1))*model.scale;
-        if (packBase && pelvis) {
-          packPoint.x=-socket[0]; packPoint.y=socket[2]-d; packPoint.z=socket[1]-.4*d;
+      const {offset:socket,plume,glow}=flyerJets[j];
+      plume.show=glow.show=on;
+      if(!on)continue;
+      const place=(d,out)=>{
+        if(packBase && pelvis) {
+          packPoint.x=-socket[0]; packPoint.y=socket[2]-d; packPoint.z=socket[1]-.33*d;
           M4.multiplyByPoint(packSpace,packPoint,packPoint);
           offset.x=packPoint.z*model.scale;offset.y=packPoint.x*model.scale;offset.z=packPoint.y*model.scale;
+        } else {
+          offset.x=(socket[1]-d)*model.scale;offset.y=-socket[0]*model.scale;offset.z=(socket[2]-.03*d)*model.scale;
         }
-        b.position=M4.multiplyByPoint(model.modelMatrix,offset,flyerJetWorld);
-        const radius=base*model.scale*(1-.63*u)*flicker;
-        // Billboard dimensions are integer-packed by Cesium. Keep the fractional metre radius in scale.
-        b.scale=radius;
-        const color=tips[j*puffs.length+i] ||= new Cesium.Color();
-        color.red=jet?1-.40*heat*u:.86-.64*u;
-        color.green=jet ? .88-.52*u+.31*heat*u:.97-.18*u;
-        color.blue=jet ? Math.min(1,.54-.44*u+.61*heat) : 1;
-        color.alpha=(1-.93*u)*fade*(jet ? .88 : .84);
-        b.color=color;
-      }
+        return M4.multiplyByPoint(model.modelMatrix,offset,out);
+      };
+      place(0,nozzle);place(length*(1+.05*s.detail*Math.sin(s.time*31+j*2)),tip);
+      setPlume(plume,nozzle,tip,radius*model.scale,s.time,jet ? power : .45+.5*push,viewer.camera.positionWC);
+      glow.position=nozzle;glow.scale=radius*model.scale*(jet ? 1.5+1.3*power : 1.7+push);
+      const c=tips[j] ||= new Cesium.Color();
+      c.red=1;c.green=.55+.2*power;c.blue=.2+.35*power;c.alpha=jet ? .25+.5*power : .5;
+      glow.color=c;
     }
   }
   // In Cesium 1.122, writing node.matrix before Model.update skips the whole
@@ -595,6 +638,7 @@ function createFlightRig(model, f, size, seed) {
   function place(pos,dt,speed,climb,size,command) {
     const s=FlyerMotion.advance(state,dt,st.heading,vel,speed,climb,size,prefs.reduceMotion,!!flight,command);
     driftLimbs(s);
+    if(postures)act(s,Math.min(.1,Math.max(0,dt)));
     const cam=viewer.camera, canvas=scene.canvas;
     const range=C3.distance(cam.positionWC,pos);
     // Place the visual model on the same sight line as the physical player. Cap its distance

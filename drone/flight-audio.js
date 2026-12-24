@@ -8,7 +8,7 @@ const FlightAudio = (() => {
   soundInput.id='flight-effects'; soundInput.checked=soundOn=saved.effects!==false;
   const music=document.createElement('input'), musicLabel=document.createElement('label');
   music.id='flight-music'; music.type='checkbox'; music.checked=musicOn=saved.music===true;
-  musicLabel.append(music,' موسيقى استكشاف هادية');
+  musicLabel.append(music,' موسيقى الرحلة (أوتار وناي وإيقاع)');
   box.id='flight-audio';
   const note=document.createElement('p');
   note.className='set-note';
@@ -52,8 +52,8 @@ const FlightAudio = (() => {
   for (const type of ['click','pointerdown','keydown','touchend']) addEventListener(type,unlock,{capture:true,passive:true});
 
   let inCombat=false;
-  let ctx=null, fx, score, noise=null, live=null, currentCue=null, cueId=0, nextBar=0, bar=0, lastDuck=0;
-  const samples=new Map(), notes=new Set();
+  let ctx=null, fx, score, noise=null, live=null, currentCue=null, cueId=0, lastDuck=0;
+  const samples=new Map();
   const jetURL='flyers/sounds/turbine.mp3', wingURL='flyers/sounds/wingbeats.mp3';
   const gain=(n,value)=>{const g=ctx.createGain();g.gain.value=value;g.connect(n);return g;};
   const target=(param,v,k=.09)=>param.setTargetAtTime(v,ctx.currentTime,k);
@@ -236,46 +236,39 @@ const FlightAudio = (() => {
     }
   }
 
-  // Short, separated phrases leave space for the flight sounds. No sustained bass
-  // or slightly detuned overlapping notes that beat against one another.
-  const phrases=[
-    [62,69,64,66],[61,64,69],[59,66,69,73],[55,62,59],
-    [57,64,66,69],[59,67,64],[55,62,71,69],[57,64,62]
-  ];
-  function noteAt(midi,at,volume,pan) {
-    const n=ctx.createOscillator(), a=gain(score,0), end=at+2.6;
-    n.type='sine';
-    n.frequency.setValueAtTime(440*Math.pow(2,(midi-69)/12),at);
-    a.gain.setValueAtTime(0,at);
-    a.gain.linearRampToValueAtTime(volume,at+.115);
-    a.gain.exponentialRampToValueAtTime(volume*.33,at+.85);
-    a.gain.exponentialRampToValueAtTime(volume*.002,end-.08);
-    a.gain.linearRampToValueAtTime(0,end);
-    if(ctx.createStereoPanner) {
-      const stereo=ctx.createStereoPanner(); stereo.pan.value=pan;
-      n.connect(stereo);stereo.connect(a);
-    } else n.connect(a);
-    notes.add(n); n.onended=()=>{notes.delete(n);n.disconnect();a.disconnect();};
-    n.start(at); n.stop(end+.02);
-  }
+  // An original piece for the game: plucked strings, a string section, a reed flute
+  // and a frame drum. The file carries half a second of its own wrap at each end, so
+  // the loop points never touch the silence an MP3 encoder adds.
+  const musicURL='flyers/sounds/journey.mp3', LOOP=66.97673469387755, PAD=.5;
+  let song=null, tune=null, pending=false, retry=0, place=0;
   function stopMusic() {
-    if(!ctx)return;
-    for (const n of notes) try {n.stop(ctx.currentTime+.19);}catch(_){}
-    nextBar=0;bar=0;
+    if(!ctx || !tune)return;
+    const t=tune;tune=null;
+    place=(place+ctx.currentTime-t.at)%LOOP;
+    t.volume.gain.cancelScheduledValues(ctx.currentTime);
+    target(t.volume.gain,0,.05);
+    try {t.src.stop(ctx.currentTime+.3);} catch (_) {}
   }
   function tick(speed) {
     if(inCombat||!ctx || ctx.state!=='running'||!musicOn||!musicLevel||document.hidden)return;
-    const duck=Math.min(.36,speed*.31);
+    const duck=Math.min(.22,speed*.2);
     if(Math.abs(duck-lastDuck)>.025) {
       lastDuck=duck;target(score.gain,musicLevel/100*(1-duck),.46);
     }
-    if(nextBar>ctx.currentTime+.75)return;
-    const at=Math.max(ctx.currentTime+.04,nextBar), phrase=phrases[bar%phrases.length];
-    noteAt(phrase[0],at,.023,-.10);
-    noteAt(phrase[1],at+1.15,.017,.18);
-    noteAt(phrase[2],at+2.85,.019,-.14);
-    if(phrase.length>3) noteAt(phrase[3],at+4,.013,.12);
-    nextBar=at+6.9; bar++;
+    if(tune || pending)return;
+    if(!song) {
+      if(ctx.currentTime<retry)return;
+      pending=true;retry=ctx.currentTime+20;
+      fetch(musicURL).then(r=>{if(!r.ok)throw Error('Missing music');return r.arrayBuffer();})
+        .then(b=>ctx.decodeAudioData(b)).then(b=>{song=b;}).catch(()=>{}).then(()=>{pending=false;});
+      return;
+    }
+    // Carry on from where it paused, so a fight does not restart the piece.
+    const volume=gain(score,0), src=ctx.createBufferSource();
+    src.buffer=song;src.loop=true;src.loopStart=PAD;src.loopEnd=PAD+LOOP;
+    src.connect(volume);src.onended=()=>{src.disconnect();volume.disconnect();};
+    src.start(ctx.currentTime,PAD+place);target(volume.gain,1.15,.5);
+    tune={src,volume,at:ctx.currentTime};
   }
   function combat(active) {
     inCombat=active;

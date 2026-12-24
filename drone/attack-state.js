@@ -17,13 +17,26 @@ const AttackRules = (() => {
     return [255-68*v,132-105*t+15*v,17+15*t+223*v].map(Math.round);
   }
   function feedback(range,kind) {
-    const k=kind==='bomb'?2.7:kind==='fire'?.55:1;
+    const k=kind==='bomb'?26:kind==='fall'?2.7:kind==='fire'?.55:1;
     const volume=Math.min(1,k)/(1+range/(290*k));
-    return {delay:range/343,volume,shake:Math.min(.038,.019*k*volume),vibrate:Math.round(volume*90)};
+    // The bomb is watched from kilometres away: the true delay would be 15 s of silence.
+    return {delay:kind==='bomb'?Math.min(4,range/1500):range/343,volume,shake:Math.min(.038,.019*k*volume),vibrate:Math.round(volume*90)};
   }
-  // A fire front grows before the foundation gives way. Its deadline survives a reload.
-  const collapsed=(s,now)=>!s.fall || now>=s.fall;
-  const radius=(s,now)=>s.fall ? s.r*(.28+.72*Math.min(1,Math.max(0,(now-s.birth)/(s.fall-s.birth)))) : s.r;
+  // What a site looks like. A hole is open storeys, a bowl is torn ground, a ruin
+  // is everything above its level brought down, a burn is a facade on fire, and a nuke
+  // is the whole district round one point.
+  const HOLE=0,BOWL=1,RUIN=2,GONE=3,BURN=4,NUKE=5;
+  // Radius of near-total destruction, about that of the Hiroshima bomb. Damage thins out to 1.6 of it.
+  const NUKE_RADIUS=1500;
+  // Metres already fallen. Slower than free fall: storeys crush the ones below.
+  const fallen=(s,now)=>{const t=Math.max(0,(now-s.fall)/1000);return t>14?1e4:3.9*t*t;};
+  const settled=(s,now)=>s.type!==RUIN||now-s.fall>9000;
+  // When does this site bring down a building standing at p? Infinity: never.
+  const falls=(s,p)=>{
+    const d=distance(s,p);
+    if(s.type===RUIN)return d<s.r*.9?s.fall+2500:Infinity;
+    return s.type===NUKE&&d<s.r*1.2?s.fall+300+d*2.6:Infinity;
+  };
   const cadence=heat=>Math.max(2.2,10/(1+Math.max(0,heat-threshold)*.037));
   // Seekers have inertia. A sharp turn or a last-second climb can force a miss.
   function chase(m,target,dt) {
@@ -73,9 +86,9 @@ const AttackRules = (() => {
         for(let i=0;i<meta.pages;i++) {
           const data=read(prefix+'.'+i);
           for(const row of data||[]) {
-            if(!Array.isArray(row)||row.length!==10||!row.every(Number.isFinite))continue;
-            const [lon,lat,h,r,depth,birth,last,fall,hits,cars]=row;
-            if(Math.abs(lon)<=180&&Math.abs(lat)<=90&&r>0&&depth>0)put({lon,lat,h,r,depth,birth,last,fall,hits,cars});
+            if(!Array.isArray(row)||(row.length!==10&&row.length!==15)||!row.every(Number.isFinite))continue;
+            const [lon,lat,h,r,depth,birth,last,fall,hits,cars,type=r>24?RUIN:BOWL,from=1e4,base=h,dx=0,dy=0]=row;
+            if(Math.abs(lon)<=180&&Math.abs(lat)<=90&&r>0&&depth>=0)put({lon,lat,h,r:Math.min(type===NUKE?NUKE_RADIUS:130,r),seed:(sites.length*2.399)%6.28+.4,depth:Math.min(20,row.length===10?r*.12:depth),birth,last,fall,hits,cars,type,from,base,dx,dy});
           }
         }
       }
@@ -85,7 +98,8 @@ const AttackRules = (() => {
       try {
         for(const p of dirty) {
           const rows=sites.slice(p*pageSize,(p+1)*pageSize).map(s=>
-            [+s.lon.toFixed(7),+s.lat.toFixed(7),+s.h.toFixed(2),+s.r.toFixed(3),+s.depth.toFixed(3),s.birth,s.last,s.fall,s.hits,s.cars]);
+            [+s.lon.toFixed(7),+s.lat.toFixed(7),+s.h.toFixed(2),+s.r.toFixed(3),+s.depth.toFixed(3),s.birth,s.last,s.fall,s.hits,s.cars,
+             s.type,+s.from.toFixed(1),+s.base.toFixed(1),+s.dx.toFixed(3),+s.dy.toFixed(3)]);
           storage.setItem(prefix+'.'+p,JSON.stringify(rows));
         }
         storage.setItem(prefix,JSON.stringify({pages:Math.ceil(sites.length/pageSize),stats}));
@@ -93,30 +107,65 @@ const AttackRules = (() => {
       } catch(_){warn();}
     }
     function mark(s) {dirty.add(Math.floor(s.index/pageSize));changed=true;revision++;}
+    // p.base is street level under the hit, p.dir the shot's level direction.
     function strike(p,kind,power=0,now=Date.now()) {
-      const bomb=kind==='bomb', fire=kind==='fire';
-      const size=bomb?62:fire?9+11*power:12;
-      let s=null, best=Infinity;
-      for(const t of nearby(p,size)) {
-        const d=distance(t,p);
-        if(d<Math.max(6,t.r*.72,size*.42)&&d<best){s=t;best=d;}
+      const bomb=kind==='bomb', fire=kind==='fire', base=p.base??p.h, dir=p.dir||{x:0,y:0};
+      const high=p.h-base>9;
+      const around=nearby(p,160).filter(t=>t.type!==GONE);
+      const flat=t=>distance(t,p), gap=t=>Math.hypot(distance(t,p),t.h-p.h);
+      const add=(type,at,h,r,depth)=>{
+        const t={lon:at.lon,lat:at.lat,h,r,depth,birth:now,last:now,fall:0,hits:0,cars:0,type,from:1e4,base,dx:dir.x,dy:dir.y};
+        put(t);area(0,r);return t;
+      };
+      const area=(before,after)=>{stats.area+=Math.round(Math.PI*(after*after-before*before));};
+      const grow=(t,by,most)=>{const r=Math.max(t.r,Math.min(most,Math.hypot(t.r,by)));area(t.r,r);t.r=r;};
+      // Bring down everything above h. Marks inside the fallen part go with it.
+      function collapse(at,h,r,depth,delay){
+        const t=add(RUIN,at,h,r,depth);t.fall=now+delay;
+        for(const o of around)if(distance(o,at)<r*.86&&o.h>h-(o.type===RUIN?20:7)){
+          if(o.type===RUIN&&o.r>r*.6)t.from=Math.min(t.from,Math.max(1,o.h-h));
+          o.type=GONE;mark(o);
+        }
+        return t;
       }
-      const before=s?s.r:0;
-      if(!s) {
-        s={lon:p.lon,lat:p.lat,h:p.h,r:size,depth:size*(bomb?.21:.28),birth:now,last:now,
-          fall:fire?now+Math.round(7600-2800*power):0,hits:0,cars:0};
-        put(s);
+      const ruin=around.filter(t=>t.type===RUIN&&flat(t)<t.r*.95&&Math.abs(p.h-t.h)<15).sort((a,b)=>flat(a)-flat(b))[0];
+      let s;
+      if(bomb) {
+        const old=nearby(p,NUKE_RADIUS).find(t=>t.type===NUKE&&flat(t)<t.r*.45);
+        if(old)s=old;
+        else{
+          s=add(NUKE,p,base,NUKE_RADIUS,20);s.fall=now;s.seed=(s.index*2.399)%6.28+.4;
+          for(const o of nearby(p,NUKE_RADIUS))if(o.type!==NUKE&&o.type!==GONE&&flat(o)<NUKE_RADIUS*1.1){o.type=GONE;mark(o);}
+        }
+      } else if(ruin) {
+        s=ruin;
+        if(!fire) {
+          grow(s,3,s.h>s.base+9?52:110);
+          // Keep shooting the broken top and the building comes down in steps.
+          if(s.h>s.base+9&&s.hits%4===3&&now-s.fall>1500){
+            const h=Math.max(s.base,s.h-17);s.from=s.h-h;s.h=h;s.fall=now;
+          }
+        } else grow(s,1.2,s.h>s.base+9?48:80);
       } else {
-        s.r=Math.hypot(s.r,size*(fire?.51:.78));
-        if(bomb)s.r=Math.max(s.r,size);
-        s.depth=Math.hypot(s.depth,size*(bomb?.21:fire?.11:.22));
-        if(!fire)s.fall=0;
-        else if(s.fall>now)s.fall=Math.max(now+50,s.fall-Math.round(300+700*power));
+        const type=fire?BURN:high?HOLE:BOWL;
+        s=around.filter(t=>t.type===type&&gap(t)<Math.max(fire?10:6,t.r*(fire?.85:.62))).sort((a,b)=>gap(a)-gap(b))[0];
+        if(s)grow(s,fire?3.1+2.6*power:high?4.4:6,fire?(high?30:42):high?16:21);
+        else s=add(type,p,p.h,fire?7+5*power:high?10.5:9,fire?0:3);
+        if(high) {
+          // Holes weaken a building; a long burn does too, more slowly.
+          let worn=1;
+          for(const t of new Set([...around,s]))if((t.type===HOLE||t.type===BURN)&&flat(t)<38&&Math.abs(t.h-p.h)<42)
+            worn+=t.hits*(t.type===HOLE?1:.42);
+          if(worn>=6) {
+            around.push(s);
+            const at=offset(p,dir.x*19,dir.y*19),level=Math.max(base,p.h-5);
+            const hits=s.hits;s=collapse(at,level<base+12?base:level,36,0,fire?500:260);s.hits=hits;
+          }
+        }
       }
       s.hits++;s.last=now;
-      stats.area+=Math.round(Math.PI*(s.r*s.r-before*before));
       stats.hits++;stats[kind]++;
-      const cars=p.cars??(bomb?4:1);
+      const cars=p.cars??(bomb?2400:high?0:1);
       if(s.cars<cars){stats.cars+=cars-s.cars;s.cars=cars;}
       mark(s);
       return s;
@@ -154,5 +203,5 @@ const AttackRules = (() => {
     }
     return {hit,step,base,touch(){idle=0;},get seconds(){return time;},get heat(){return heat;},get level(){return level;},id};
   }
-  return {archive,sortie,armed,quiet,levels,threshold,strength,fireColor,feedback,distance,offset,collapsed,radius,cadence,chase};
+  return {archive,sortie,armed,quiet,levels,threshold,strength,fireColor,feedback,distance,offset,fallen,settled,falls,cadence,chase,HOLE,BOWL,RUIN,GONE,BURN,NUKE,NUKE_RADIUS};
 })();

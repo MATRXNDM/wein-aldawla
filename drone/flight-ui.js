@@ -71,7 +71,7 @@ for (const k of Object.keys(prefs)) {
   });
 }
 function labelEnabled(L,camHigh=0) {
-  if(L.p.kind==='pin')return !prefs.hideAll&&(!L.sightKey||typeof mapFrameTarget==='undefined'||mapFrameTarget?.sightKey!==L.sightKey);
+  if(L.p.kind==='pin')return !prefs.hideAll&&(!L.sightKey||L.exact||typeof mapFrameTarget==='undefined'||mapFrameTarget?.sightKey!==L.sightKey);
   if(prefs.hideAll||!countrySelected(L.iso||placeCountry(L.p)))return false;
   const k=L.p.kind;
   // Switched off with "−" (regions-runtime.js): its name goes too.
@@ -157,12 +157,15 @@ for (let deg=-360;deg<=720;deg+=30) {
   mark.textContent = deg%90 === 0 ? compassNames[((deg/90)%4+4)%4] : '·'; $('compass-track').append(mark);
 }
 const shadowScratch = { ground:new Cesium.Cartographic(), pos:new Cesium.Cartesian3(), delta:new Cesium.Cartesian3(), screen:new Cesium.Cartesian2() };
-let groundSampleTime=-Infinity, groundSampleValue=null;
+let groundSampleTime=-Infinity, groundSampleValue=null, groundSpike=null;
 let launchSurface={lon:st.lon,lat:st.lat};
 function sampleGroundHeight(now){
   if(now-groundSampleTime>=200){
     groundSampleTime=now;
-    const g=tiles && tiles.getHeight(Cesium.Cartographic.fromDegrees(st.lon,st.lat,0,shadowScratch.ground),scene);
+    // Cesium's own height query opens every tile near the ray: 10-48 ms, five times a
+    // second, over a city. The attack ray checks the tile boxes first (about 1 ms).
+    const g=tiles && (typeof AttackWorld!=='undefined'&&tiles._selectedTiles ? AttackWorld.height({lon:st.lon,lat:st.lat,h:8000}) :
+      tiles.getHeight(Cesium.Cartographic.fromDegrees(st.lon,st.lat,0,shadowScratch.ground),scene));
     groundSampleValue=Number.isFinite(g)&&g>-450&&g<9000?g:null;
     // An unfinished parent tile can briefly report a surface several kilometres
     // above the launch point. Once pushed up, the pilot would never descend.
@@ -175,6 +178,12 @@ function sampleGroundHeight(now){
         else if(g>ground+300 && g>st.h-25) groundSampleValue=null;
       }
     }
+    // The same parent tiles turn up after a jump to another city (Manhattan to
+    // Ramallah put the pilot at 4029 m). Wait for detail before believing them.
+    if(groundSampleValue!==null && tiles.tilesLoaded===false && g>ground+300 && g>st.h-25){
+      if(!groundSpike || Math.abs(g-groundSpike.g)>45)groundSpike={g,since:now};
+      if(now-groundSpike.since<8000)groundSampleValue=null;
+    }else groundSpike=null;
     // A single coarse tile can put the ocean hundreds of metres in the air.
     // A locked camera can wait a second for repeatable surface readings.
     if(typeof mapFrameTarget!=='undefined'&&mapFrameTarget?.sightKey){

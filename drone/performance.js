@@ -68,6 +68,65 @@ async function loadCityChunks(kind){
   }return {features};
 }
 
+// Cesium reads a tile's triangles back from the graphics card on every ray (camera
+// check, height, aim). Each read waits for the card to finish the frame, which froze
+// the picture on every shot. Map tiles never change, so keep the last ones read.
+(()=>{
+  const proto=Cesium.Buffer?.prototype;
+  if(!proto?.getBufferData)return;
+  const kept=new Map(),limit=(matchMedia('(pointer: coarse)').matches?16:64)*1048576,read=proto.getBufferData;
+  let bytes=0;
+  const drop=buffer=>{const e=kept.get(buffer);if(e){bytes-=e.copy.byteLength;kept.delete(buffer);}};
+  proto.getBufferData=function(view,source=0,destination=0,length){
+    const still=this.usage===undefined||this.usage===35044;   // STATIC_DRAW
+    if(!still||destination||!ArrayBuffer.isView(view))return read.call(this,view,source,destination,length);
+    const e=kept.get(this);
+    if(e&&e.source===source&&e.length===length&&e.copy.constructor===view.constructor&&e.copy.length===view.length){
+      view.set(e.copy);kept.delete(this);kept.set(this,e);return;   // newest last
+    }
+    read.call(this,view,source,destination,length);
+    drop(this);
+    if(view.byteLength>limit/4)return;
+    kept.set(this,{source,length,copy:view.slice()});bytes+=view.byteLength;
+    for(const old of kept.keys()){if(bytes<=limit)break;drop(old);}
+  };
+  for(const name of ['copyFromArrayView','copyFromBuffer','destroy']){
+    const original=proto[name];
+    if(original)proto[name]=function(...args){drop(this);return original.apply(this,args);};
+  }
+})();
+
+// While the map loads, over a thousand waiting tiles build a full web request on every
+// frame only to hear that every download slot is taken. Ask about the slot first.
+(()=>{
+  const proto=Cesium.Cesium3DTile?.prototype,S=Cesium.RequestScheduler;
+  if(!proto?.requestContent||!S?.serverHasOpenSlots||!S.statistics)return;
+  const request=proto.requestContent;
+  proto.requestContent=function(){
+    const key=this._serverKey,stats=this._tileset?._statistics;
+    if(key&&stats&&S.throttleRequests&&!this.hasEmptyContent&&!this.hasMultipleContents&&
+      (S.statistics.numberOfActiveRequests>=S.maximumRequests||!S.serverHasOpenSlots(key))){
+      ++stats.numberOfAttemptedRequests;   // keeps tilesLoaded honest
+      return undefined;
+    }
+    return request.call(this);
+  };
+})();
+// Cesium recomputes every bone of a posed model once per part (103 times a frame for the
+// dragon). Only the last pass counts, so run it once, after all parts have moved.
+function poseBonesOnce(model){
+  const graph=model?._sceneGraph;
+  if(!graph||typeof graph.update!=='function'||typeof graph.updateJointMatrices!=='function'||graph.posedOnce)return;
+  const update=graph.update,pose=graph.updateJointMatrices;
+  let inside=false,wanted=false;
+  graph.posedOnce=true;
+  graph.updateJointMatrices=function(){if(inside)wanted=true;else pose.call(this);};
+  graph.update=function(...args){
+    inside=true;wanted=false;
+    try{return update.apply(this,args);}finally{inside=false;if(wanted)pose.call(this);}
+  };
+}
+
 // Frame intervals include render and scheduling time; the window covers two seconds.
 const frameSamples = [];
 const frameSamplePool=Array.from({length:512},()=>({time:0,ms:0}));

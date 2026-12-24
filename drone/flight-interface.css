@@ -433,3 +433,6 @@ body:has(#settings-panel[data-flyer-view]:not([hidden])) #home-btn{visibility:hi
   body #settings-panel[data-flyer-view] #flyer-picker .flyer-options{margin-inline:0}
   body #settings-panel[data-flyer-view] #flyer-picker .flyer-size{gap:5px;margin-block:1px}
 }
+
+/* The shortcuts live in the help panel (H); the strip under the view is gone. */
+body #keys{display:none!important}

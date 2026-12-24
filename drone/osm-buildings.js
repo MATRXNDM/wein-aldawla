@@ -113,8 +113,7 @@ async function tick(){
     const hidden=new Set(),previous=rec.damaged||new Set();
     const sites=damage?.nearby(st,7000)||[];
     for(const site of sites){
-      if(!AttackRules.collapsed(site,now)){rec.nextFall=Math.min(rec.nextFall,site.fall);continue;}
-      rec.centers.forEach((p,i)=>{if(AttackRules.distance(site,p)<site.r)hidden.add(i);});
+      rec.centers.forEach((p,i)=>{const at=AttackRules.falls(site,p);if(at<=now)hidden.add(i);else rec.nextFall=Math.min(rec.nextFall,at);});
     }
     for(const i of new Set([...previous,...hidden]))if(hidden.has(i)!==previous.has(i)){
       const attr=rec.primitive.getGeometryInstanceAttributes(i);
@@ -134,13 +133,15 @@ async function tick(){
   finally{busy=false;}
 }
 setInterval(()=>{tick();},700);
-function toggle(){prefs.osmBuildings=!prefs.osmBuildings;prefs.osm3dOn=prefs.osmBuildings;try{localStorage.setItem('drone-prefs',JSON.stringify(prefs));}catch(_){}
+function toggle(){set(!prefs.osmBuildings);}
+function set(on){prefs.osmBuildings=!!on;prefs.osm3dOn=prefs.osmBuildings;try{localStorage.setItem('drone-prefs',JSON.stringify(prefs));}catch(_){}
   wasShown=!shown();tick();if(typeof toast==='function')toast(prefs.osmBuildings?'المباني 3D (بالدول العربية): شغّالة':'المباني 3D: طافية');
-  btn.textContent=(prefs.osmBuildings?'🏙 مباني 3D ✓':'🏙 مباني 3D');}
+  btn.textContent=(prefs.osmBuildings?'🏙 مباني 3D ✓':'🏙 مباني 3D');
+  const box=document.getElementById('flat-buildings');if(box)box.checked=prefs.osmBuildings;}
 const btn=document.createElement('button');btn.title='مباني 3D من OpenStreetMap/Overture بالدول العربية — K';btn.onclick=toggle;
 btn.textContent=(prefs.osmBuildings?'🏙 مباني 3D ✓':'🏙 مباني 3D');
 document.getElementById('tools')?.append(btn);
 if(typeof shortcuts==='object')shortcuts.KeyK=toggle;
 document.getElementById('keys')?.append(' · K مباني 3D');
-window.osmBuildings={loaded,tick};
+window.osmBuildings={loaded,tick,set};
 })();

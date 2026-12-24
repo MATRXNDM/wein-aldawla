@@ -43,12 +43,21 @@ function syncBoostBadge() {
   badge.hidden = boost.size === 0;
   badge.textContent = [...boost.values()].includes(3) ? '⚡⚡ سرعة فائقة' : '⚡ سريع';
 }
+let tabbing = false;
 addEventListener("keydown", e => {
   if (document.hidden || e.defaultPrevented) return;
   if(e.code==='KeyX'&&!/INPUT|TEXTAREA/.test(e.target.tagName)){e.preventDefault();if(!e.repeat)shortcuts.KeyX();return;}
   if (photoMode && e.code !== "KeyP") return;
   if (e.code === "F3") { e.preventDefault(); if (!e.repeat) debugBox.hidden = !debugBox.hidden; return; }
   if (e.code === "Escape") { closePanels(); return; }
+  // A clicked button keeps the focus, and a closed panel hands it back to its button. Space
+  // then pressed that button again and what was just closed came back. Only Tab means it.
+  if (e.code === 'Tab') tabbing = true;
+  if (!tabbing && !panelOpen() && e.target.tagName === 'BUTTON' && ['Space','Enter'].includes(e.code)) {
+    e.preventDefault(); e.target.blur();
+    if (!flight && !e.repeat && movementKeys.has(e.code)) pressMovement(e.code);
+    return;
+  }
   if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || (e.target.tagName === "BUTTON" && ["Space","Enter"].includes(e.code))) return;
   if (panelOpen()) return;
   if (!e.repeat && shortcuts[e.code]) { e.preventDefault(); shortcuts[e.code](); return; }
@@ -58,6 +67,7 @@ addEventListener("keydown", e => {
   e.preventDefault();
   if (!e.repeat) pressMovement(e.code);
 });
+addEventListener("pointerdown", () => { tabbing = false; }, true);
 addEventListener("keyup", e => releaseMovement(e.code));
 addEventListener("blur", resetInput); // Clear held controls and tap history outside the window.
 $("c").addEventListener("click", () => { if (coarse || panelOpen() || flight) return; try { document.body.requestPointerLock?.()?.catch?.(() => {}); } catch (e) {} });
@@ -90,7 +100,7 @@ addEventListener("mousemove", e => {
   else adjustFlightLook(dx,dy);
 });
 
-let flyTurn = 0;   // flying characters: current turn rate (rad/s) from A/D
+let flyTurn = 0;   // flying characters on a touch joystick: current turn rate (rad/s)
 const vel = { f: 0, s: 0, u: 0 };   // current speeds (forward, sideways, up), eased towards what the keys ask
 const ease = (cur, target, rate, dt) => cur + (target - cur) * (1 - Math.exp(-rate * dt));
 let last = performance.now(), sampleT = 0, placeT = 0, hudT = 0, roll = 0, pitchTilt = 0;
@@ -142,20 +152,16 @@ scene.preRender.addEventListener(() => {
   const speed = 2 * Math.min(15000, 40 + agl * 0.55) * prefs.speed; // Double the entire base curve, including its high-altitude cap.
   const climb = Math.max(60, agl * 0.9) * prefs.speed;
   const rigged=typeof flightRig!=='undefined' && !!flightRig;
-  // Every flying character (not the drones, which can slide sideways) turns its body on A/D.
   const turner=rigged || (typeof flyerCur!=='undefined' && flyerCur && flyerCur.move!=='rotor');
-  vel.f = ease(vel.f, fwd * speed, 3, dt);
-  if (turner) {
-    // Flying characters turn like a bird or plane: A/D bank and swing the heading
-    // (the body and wings follow the turn rate in flyer-motion.js) instead of sliding sideways.
-    const steer = Math.max(-1, Math.min(1, side)), target = steer * (fwd > 0 ? .85 : .6);
-    flyTurn = ease(flyTurn, target, Math.abs(target) > Math.abs(flyTurn) ? 2.2 : 3.2, dt);
-    if (!flight && !panelOpen() && Math.abs(flyTurn) > 1e-4) { st.heading += flyTurn * dt; aim.heading = st.heading; }
-    vel.s = ease(vel.s, 0, 4, dt);
-  } else {
-    flyTurn = 0;
-    vel.s = ease(vel.s, side * speed * .8, 3, dt);
-  }
+  // A/D slide left and right for everyone; the mouse turns. A phone has no mouse and
+  // no spare finger while firing, so the joystick still steers flying characters. They
+  // lean and point their body into the slide (flyer-motion.js).
+  // Nobody flies backwards at full speed: S is a back-pedal, not a rewind.
+  vel.f = ease(vel.f, fwd * speed * (turner && fwd < 0 ? .5 : 1), fwd < 0 ? 2.4 : 3, dt);
+  const steer = turner ? Math.max(-1, Math.min(1, touch.s * moveBoost)) : 0, turnTo = steer * (fwd > 0 ? .85 : .6);
+  flyTurn = ease(flyTurn, turnTo, Math.abs(turnTo) > Math.abs(flyTurn) ? 2.2 : 3.2, dt);
+  if (!flight && !panelOpen() && Math.abs(flyTurn) > 1e-4) { st.heading += flyTurn * dt; aim.heading = st.heading; }
+  vel.s = ease(vel.s, (steer ? side - touch.s * moveBoost : side) * speed * .8, turner ? 3.4 : 3, dt);
   vel.u = ease(vel.u, up * climb, rigged ? 4.6 : 4, dt);
   if (!fwd && !side && !up && Math.hypot(vel.f,vel.s,vel.u) < .05) vel.f = vel.s = vel.u = 0;
   if (typeof applyCruise === "function") applyCruise();

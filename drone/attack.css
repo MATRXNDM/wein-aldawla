@@ -46,3 +46,8 @@ body:has(.panel:not([hidden])) #attack-hud,body:has(#start-cover:not([hidden]):n
  #attack-controls button{min-width:46px}
  #attack-controls #attack-fire{height:49px;min-width:49px}
 }
+/* Mouse and keyboard fly without on-screen buttons; touch screens still need them. */
+@media(pointer:fine) and (hover:hover){
+ #attack-controls{display:none!important}
+ #attack-status{top:auto;bottom:22px}
+}

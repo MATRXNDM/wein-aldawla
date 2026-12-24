@@ -111,7 +111,8 @@ setTimeout(placeDock,1500);
  const checkbox=(k,label)=>{
   const row=document.createElement('label'),input=document.createElement('input');
   input.type='checkbox';input.checked=screenParts[k];
-  input.oninput=()=>{screenParts[k]=input.checked;applyScreenParts();try{localStorage.setItem(SCREEN_KEY,JSON.stringify(screenParts));}catch(_){}};
+  // Hiding the 3D-buildings button used to leave the buildings themselves standing.
+  input.oninput=()=>{if(k==='t-3d'&&!input.checked&&prefs.osmBuildings)window.osmBuildings?.set(false);screenParts[k]=input.checked;applyScreenParts();try{localStorage.setItem(SCREEN_KEY,JSON.stringify(screenParts));}catch(_){}};
   row.append(input,' '+label);return row;
  };
  const sub=text=>{const h=document.createElement('h4');h.textContent=text;return h;};
@@ -154,6 +155,11 @@ setTimeout(placeDock,1500);
  if(rowOf('hideAll'))screenBox.append(sub('كلّو مرة وحدة'),rowOf('hideAll'));
  // 2. map
  const mapBox=section('شو يبيّن عالخريطة');
+ {
+  const row=document.createElement('label'),input=document.createElement('input');
+  input.type='checkbox';input.id='flat-buildings';input.checked=!!prefs.osmBuildings;input.oninput=()=>window.osmBuildings?.set(input.checked);
+  row.append(input,' مباني 3D بالأماكن المسطّحة');mapBox.append(row);
+ }
  for(const id of ['countryLayer','governorateLayer','citiesLayer','tint','cityNames','officialNames','officialGlow','transportNames','labelSize','nightMode'])if(rowOf(id))mapBox.append(rowOf(id));
  const loadNote=[...panel.children].find(el=>el.tagName==='P'&&/بس الدول اللي عليها صح/.test(el.textContent));if(loadNote)mapBox.append(loadNote);
  // 3. small map

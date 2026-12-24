@@ -536,8 +536,9 @@ function goToStop(run,i){
  const from=[st.lon,st.lat],back=greatCircle(p.c,from);
  if(!run.single||run.bearing==null)run.bearing=back.km>.05?back.bearing:Math.PI;
  const bearing=run.bearing,nature=p.category==='طبيعة'||p.kind==='وجهة طبيعية',city=p.kind==='مدينة';
- const dist=run.above?0:p.wide?7500:city?1850:nature?2100:run.single?520:1000;
- run.clearance=run.above?(p.wide?20000:city?5600:nature?3600:680):p.wide?5900:city?1050:nature?1200:run.single?290:450;
+ // A searched address: look down steeply, or a tower in front hides the street.
+ const dist=run.above?0:p.exact?190:p.wide?7500:city?1850:nature?2100:run.single?520:1000;
+ run.clearance=run.above?(p.wide?20000:city?5600:nature?3600:680):p.exact?560:p.wide?5900:city?1050:nature?1200:run.single?290:450;
  const lat=Math.min(89.9999,Math.max(-89.9999,p.c[1]+dist*Math.cos(bearing)/111320));
  const lon=((p.c[0]+dist*Math.sin(bearing)/(111320*Math.max(.001,Math.cos(p.c[1]*Math.PI/180)))+540)%360)-180;
  const previous=run.single&&run.grounded?run.ground:null;
@@ -547,8 +548,8 @@ function goToStop(run,i){
  flyTo({lon,lat,h,groundHint:initial,sightKey:key,distance:dist,above:run.above,heading:run.above?0:Math.atan2(-Math.sin(bearing),-Math.cos(bearing)),look:run.above?-1.55:-Math.atan2(run.clearance,dist)});
  run.flight=flight;run.arrivalPoint=[lon,lat];run.checkUntil=performance.now()+22000;run.recheckAt=0;run.lastSample=null;
  run.label=markerLabel('⌖ '+name,p.c[0],p.c[1],'guide');run.grounded=run.settled=false;
- run.label.sightKey=key;
- run.label.pos=Cesium.Cartesian3.fromDegrees(p.c[0],p.c[1],initial+160);
+ run.label.sightKey=key;run.label.exact=run.exact=!!p.exact;
+ run.label.pos=Cesium.Cartesian3.fromDegrees(p.c[0],p.c[1],initial+(p.exact?40:160));
  cityTourUI.text.textContent=run.single?name+' · '+p.kind+' · '+p.country:'جولة '+run.t.name+' ('+(i+1)+'/'+run.stops.length+'): '+name+(p.kind?' · '+p.kind:'');
  tourControls();renderTourList();
 }
@@ -569,11 +570,11 @@ setInterval(()=>{
   if(confirmed&&Number.isFinite(g)&&g>-450&&g<9000&&(!run.grounded||Math.abs(run.ground-g)>18)&&
      !(p.metres>2800&&g<p.metres-1400)){
    dropBeam(run);
-   run.grounded=true;run.ground=g;run.label.pos=Cesium.Cartesian3.fromDegrees(p.c[0],p.c[1],g+160);
+   run.grounded=true;run.ground=g;run.label.pos=Cesium.Cartesian3.fromDegrees(p.c[0],p.c[1],g+(p.exact?40:160));
    if(run.single&&mapFrameTarget?.sightKey===run.label.sightKey)run.settled=false;
-   run.beam=viewer.entities.add({polyline:{positions:Cesium.Cartesian3.fromDegreesArrayHeights([p.c[0],p.c[1],g,p.c[0],p.c[1],g+150]),
+   run.beam=viewer.entities.add({polyline:{positions:Cesium.Cartesian3.fromDegreesArrayHeights([p.c[0],p.c[1],g,p.c[0],p.c[1],g+(p.exact?40:150)]),
     width:10,arcType:Cesium.ArcType.NONE,material:new Cesium.PolylineGlowMaterialProperty({glowPower:.3,color:Cesium.Color.fromCssColorString('#ffd54f')})}});
-   if(run.single&&mapFrameTarget?.sightKey===run.label.sightKey)run.beam.show=false;
+   if(run.single&&!p.exact&&mapFrameTarget?.sightKey===run.label.sightKey)run.beam.show=false;
   }
  }
  // A far place's height is a guess until its ground loads: once there, settle ~450 m above the real ground.

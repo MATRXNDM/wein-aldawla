@@ -1,5 +1,21 @@
 // Owns map loading, place labels, building tints and location borders/toasts.
 // Definitions only: flight.js starts loading after every helper is ready.
+// Cesium asks for the height under the camera on every frame and opens every tile near
+// the ray for it: a third of the frame time low over a city. Use the attack ray (tile
+// boxes first, nearest surface), and answer again from memory while barely moving.
+function quickGroundHeight(tileset){
+  const slow=tileset.getHeight;
+  if(typeof slow!=='function'||typeof AttackWorld==='undefined'||!AttackWorld.height)return;
+  let lon=NaN,lat=NaN,at=-Infinity,last;
+  tileset.getHeight=function(place,scene3d){
+    if(!this._selectedTiles?.length)return slow.call(this,place,scene3d);
+    const now=performance.now();
+    if(now-at<150&&Math.abs(place.latitude-lat)<1.6e-7&&Math.abs(place.longitude-lon)<1.6e-7)return last;   // 1 m
+    const h=AttackWorld.height({lon:Cesium.Math.toDegrees(place.longitude),lat:Cesium.Math.toDegrees(place.latitude),h:8000});
+    lon=place.longitude;lat=place.latitude;at=now;last=h;
+    return h;
+  };
+}
 async function loadMapData() {
   await whenVisible();
   if (typeof window.CESIUM_TOKEN !== 'string' || !window.CESIUM_TOKEN.trim()) {
@@ -23,12 +39,13 @@ async function loadMapData() {
   tiles.cullRequestsWhileMovingMultiplier = 120;
   tiles.preloadFlightDestinations = true;   // a jump (search, tour) starts loading the place it lands on
   tiles.preloadWhenHidden = false;
-  // Places already seen this session stay in memory and are not downloaded again. 1 GB on computers (the NVIDIA card
-  // has 4 GB); phones and tablets get less (1.25 GB is more than iPad Safari can hold safely).
+  // Places already seen this session stay in memory and are not downloaded again. 512 MB on computers
+  // (23 Dec: 1 GB grew to several GB of real memory and Windows ran out on the owner's 16 GB laptop); phones and tablets get less (1.25 GB is more than iPad Safari can hold safely).
   const smallDevice = matchMedia('(pointer: coarse)').matches, phoneSize = smallDevice && Math.min(screen.width, screen.height) < 600;
   // 11 Dec: 400 MB on the iPad still closed the page after ~20 s of flying; after a sudden close (lowMemory) even less.
-  tiles.cacheBytes = (phoneSize ? (lowMemory ? 128 : 192) : smallDevice ? (lowMemory ? 160 : 256) : 1024) * 1024 * 1024;
-  tiles.maximumCacheOverflowBytes = (smallDevice ? 32 : 256) * 1024 * 1024;
+  tiles.cacheBytes = (phoneSize ? (lowMemory ? 128 : 192) : smallDevice ? (lowMemory ? 160 : 256) : 512) * 1024 * 1024;
+  tiles.maximumCacheOverflowBytes = (smallDevice ? 32 : 128) * 1024 * 1024;
+  quickGroundHeight(tiles);
   scene.primitives.add(tiles);
   if (typeof addLocalModels === 'function') addLocalModels();   // our Blender areas (local-models.js)
   // Each failure is kept (without keys) for the «فحص الخريطة» section in the settings (screen-parts.js).

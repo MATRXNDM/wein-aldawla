@@ -15,7 +15,7 @@ function setMapFrame(target){
   mapFrameTarget=target;
   if(typeof borderQueryTime!=='undefined')borderQueryTime=-Infinity;
   document.body.classList.toggle('sight-framed',!!target.sightKey);
-  if(target.sightKey&&typeof cityTour!=='undefined'&&cityTour?.beam)cityTour.beam.show=false;
+  if(target.sightKey&&typeof cityTour!=='undefined'&&cityTour?.beam&&!cityTour.exact)cityTour.beam.show=false;
   if(target.countryView){
     $('place').dataset.view=target.countryView;
     document.body.classList.add('country-framed');
