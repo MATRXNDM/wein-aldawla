@@ -264,7 +264,7 @@ function sightActions(p,box){
   const saved=savePins();save.disabled=true;save.textContent=saved?'محفوظ ✓':'لهالجلسة بس';
   if(!saved)info.textContent='التخزين مسكّر بالمتصفّح. المكان رح يضلّ بس لهالجلسة.';
  });save.disabled=isSaved;
- actions.append(action('شو حواليه؟',()=>fromPlace(p)),save);
+ actions.append(action('شو حواليه؟',()=>fromPlace(p)),action('🧭 الطريق لهون',()=>Roads.showForm(p)),action('👁 الشارع الحقيقي',()=>Roads.streetView(p.c,0)),save);
  if(p.id){
   const more=action('نبذة',async()=>{
    more.disabled=true;more.textContent='لحظة…';
@@ -411,10 +411,12 @@ function openPlace(f){
  const kind=KINDS.find(k=>k.tags.includes(q.osm_key+':'+q.osm_value)&&(!k.only||k.only.test(q.name||'')));
  const size=x?greatCircle([x[0],x[1]],[x[2],x[3]]).km:0,area=size>4&&/^(place|boundary|natural)$/.test(q.osm_key);
  const land=q.country==='الأراضي الفلسطينية'||q.countrycode==='PS'?'فلسطين':/[\u0600-\u06ffA-Za-z]/.test(q.country||'')?q.country:'';
- return {ar:q.name||[q.street,q.housenumber].filter(Boolean).join(' '),en:null,c,kind:area?'مدينة':kind?kind.name:KIND_NAME[q.osm_key]||'مكان',icon:kind?.icon||(q.osm_key==='highway'?'🛣':'📍'),
+ return {ar:q.name||[q.street,q.housenumber].filter(Boolean).join(' '),en:null,c,kind:area?'مدينة':kind?kind.name:KIND_NAME[q.osm_key]||'مكان',town:q.osm_key==='place'&&/^(city|town)$/.test(q.osm_value),icon:kind?.icon||(q.osm_key==='highway'?'🛣':'📍'),
   country:[...new Set([q.name?q.street:'',q.city||q.county,land])].filter(v=>v&&v!==q.name).join('، ')||'OpenStreetMap',exact:!area,box:area&&size>45?[x[0],Math.min(x[1],x[3]),x[2],Math.max(x[1],x[3])]:null};
 }
 const once=list=>{const seen=[];return list.filter(p=>{if(!p||seen.some(o=>o.ar===p.ar&&greatCircle(o.c,p.c).km<.6))return false;seen.push(p);return true;});};
+// The open search always answers something: keep only what shares a word with the question.
+const sameName=(p,text)=>{const words=plain(p.ar+' '+p.country).split(' ');return plain(text).split(' ').some(w=>w.length>2&&words.some(v=>v.startsWith(w)||w.startsWith(v)&&v.length>3));};
 async function googlePlaces(text){
  let hits=found.get(text);if(hits)return hits;
  const reply=await fetch('https://api.cesium.com/v1/geocode/search?geocoder=google&text='+encodeURIComponent(text),
@@ -431,8 +433,9 @@ function placeFrom(hit,text){
  // a wider view than a house, and a country a map view.
  return {ar:size>4&&label||text,en:null,c,kind:size>4?'مدينة':'عنوان',icon:'📍',country:size>4?'بحث Google':label||'بحث Google',exact:size<=4,box:size>45?b:null};
 }
+let cameFrom=null; // where the player was before a result took them away
 function goAddress(p){
- clearPins();
+ clearPins();const was=MapSearch.target();if(greatCircle(was,p.c).km>.4)cameFrom=was;
  if(!p.box){explorePlace(p,false);return;}
  if(typeof stopTour==='function')stopTour();stopCityTour();
  // The box as a ring of points, so a country across the 180° line keeps its shape.
@@ -523,7 +526,7 @@ async function searchAddress(){
     if(there[0].kind==="مدينة"){const c=(await openPlaces('api/?limit=1&lang=en&osm_tag=place:city&osm_tag=place:town&lon='+there[0].c[0].toFixed(3)+'&lat='+there[0].c[1].toFixed(3)+'&q='+encodeURIComponent(there[0].ar.split(',')[0])).catch(()=>[]))[0]?.geometry?.coordinates;if(mine!==addressSeq)return;if(c&&greatCircle(c,there[0].c).km<150)there[0].c=c;}
     searchKind(ask.k,there[0].c,ask.where);return;}
   }else hits=await googlePlaces(text);
-  if(!hits.length){const c=lookedAt();hits=once((await openPlaces('api/?limit=8&lon='+c[0].toFixed(3)+'&lat='+c[1].toFixed(3)+'&lang='+(/[\u0600-\u06ff]/.test(text)?'default':'en')+'&q='+encodeURIComponent(text))).map(openPlace));}
+  if(!hits.length){const c=lookedAt();hits=once((await openPlaces('api/?limit=8&lon='+c[0].toFixed(3)+'&lat='+c[1].toFixed(3)+'&lang='+(/[\u0600-\u06ff]/.test(text)?'default':'en')+'&q='+encodeURIComponent(text))).map(openPlace)).filter(p=>sameName(p,text));}
  }catch(error){if(mine===addressSeq)addressStatus.textContent=failure(error);return;}
  if(mine!==addressSeq||panel.hidden||$f('address-pane').hidden)return;
  if(!hits.length){addressStatus.textContent='ما لقينا هالمكان. اكتب اسمه كامل مع المدينة، مثلاً: مسجد النصر نابلس.';return;}
@@ -532,6 +535,20 @@ async function searchAddress(){
  if(hits.length===1)goAddress(hits[0]);
 }
 for(const k of KINDS)$f('address-near').append(action(k.icon+' '+k.name,()=>{address.value='';searchKind(k,lookedAt());}));
+// For the route form and the Street View button (roads.js).
+window.MapSearch={
+ get before(){return cameFrom;},
+ target:()=>{const p=typeof cityTour!=='undefined'&&cityTour?.single&&cityTour.stops[0];return p&&greatCircle(p.c,[st.lon,st.lat]).km<2.5?p.c:lookedAt();},
+ open:()=>{if(panel.hidden)togglePanel('find-panel');showAddress(true);},
+ guess:async text=>{const c=lookedAt();return once((await openPlaces('api/?limit=8&lon='+c[0].toFixed(3)+'&lat='+c[1].toFixed(3)+'&lang='+(/[\u0600-\u06ff]/.test(text)?'default':language(c))+'&q='+encodeURIComponent(text))).map(openPlace)).slice(0,6);},
+ row:(p,run)=>guessRow(p.icon,p.ar,p.country+' · '+distanceText(greatCircle(p.c,[st.lon,st.lat]).km),run),
+ // One place for a typed name. "عمان" is Amman to someone in Ramallah, not Oman: a place of
+ // exactly that name close by beats a far one.
+ lookup:async (text,near=lookedAt())=>{
+  const at=readCoordinates(text);if(at)return {ar:text,c:[at.lon,at.lat]};
+  const far=(await googlePlaces(text))[0];if(far&&greatCircle(far.c,near).km<600)return far;
+  const list=(await openPlaces('api/?limit=8&lon='+near[0].toFixed(3)+'&lat='+near[1].toFixed(3)+'&lang='+(/[\u0600-\u06ff]/.test(text)?'default':language(near))+'&q='+encodeURIComponent(text)).catch(()=>[])).map(openPlace).filter(p=>p&&sameName(p,text));
+  return list.find(p=>p.town&&plain(p.ar)===plain(text)&&greatCircle(p.c,near).km<400)||far||list[0]||null;}};
 $f('address-pane').onsubmit=e=>{e.preventDefault();searchAddress();};
 address.oninput=guess;
 address.onkeydown=e=>{if(e.key==='ArrowDown'){const b=addressResults.querySelector('button');if(b){e.preventDefault();b.focus();}}};
@@ -542,6 +559,7 @@ addressResults.onkeydown=e=>{
 };
 
 function showAddress(on){
+ const routes=document.getElementById('route-pane');if(routes)routes.hidden=true;
  $f('address-pane').hidden=!on;$f('by-address').setAttribute('aria-pressed',String(on));
  if(!on)return;
  $f('country-pane').hidden=$f('sight-pane').hidden=true;

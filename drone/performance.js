@@ -306,7 +306,7 @@ function reserveLabel(L,s,width,height,size){
 const candidateSet=new Set(), labelNodePool=[], countryLabels=new Map();
 let labelNodesCreated=0, labelNodesThisScan=0;
 let labelRank=0, nameLabelsDirty=false;
-const nameLabels=new Map(), PIN_LABELS=[];   // saved points (selection-ui.js) are scanned every time
+const nameLabels=new Map(), PIN_LABELS=[], STREET_LABELS=new Set();   // saved points (selection-ui.js) are scanned every time
 function sourcePlaceName(p){
   for(const value of [p.ar,p.en,p.name])if(typeof value==='string' && value.trim() &&
     !/الاسم العربي مو (?:موجود|متوفّر)/.test(value))return value.trim();
@@ -412,6 +412,7 @@ function updateLabels(now, agl) {
     };
     if(nameLabelsDirty){nameLabelsDirty=false;for(const [iso,list] of nameLabels){const live=list.filter(L=>!L.removed);if(live.length)nameLabels.set(iso,live);else nameLabels.delete(iso);}}
     for(const L of PIN_LABELS)consider(L);
+    if(agl<2600)for(const L of STREET_LABELS)consider(L);   // roads.js
     for(const [iso,list] of nameLabels){
       if(typeof countrySelected==='function'&&!countrySelected(iso))continue;
       for(const L of list)consider(L);
@@ -441,7 +442,7 @@ function updateLabels(now, agl) {
   if(scan)labelRectCount=0;
   const size=scan?labelSizeScale():1;
   const maxCities=camHigh>750000?Math.max(4,Math.round(width*height/105000)):camHigh>200000?18:LABEL_VISIBLE_LIMIT;
-  let cityLabels=0;
+  let cityLabels=0,streets=0;const maxStreets=typeof touchScreen!=='undefined'&&touchScreen?9:26;
   let kept = 0, groundChecked = false;
   for (const L of candidates) {
     if (kept>=LABEL_VISIBLE_LIMIT || L.removed) {hideLabel(L);continue;}
@@ -467,6 +468,7 @@ function updateLabels(now, agl) {
     if (!s || !Number.isFinite(s.x) || !Number.isFinite(s.y) || s.x<0 || s.y<0 || s.x>width || s.y>height) { hideLabel(L); continue; }
     // Reserve the whole text box, not just its anchor cell; no layout reads per frame.
     if(scan&&!reserveLabel(L,s,width,height,size)){hideLabel(L);continue;}
+    if(L.p.kind==='street'&&++streets>maxStreets){hideLabel(L);continue;}
     if(L.p.kind==='city')cityLabels++;
     if(!L.el && (!scan || !ensureLabelNode(L)))continue;
     // Only pick terrain for a visible label. Ray picks can cost several ms.
@@ -478,7 +480,7 @@ function updateLabels(now, agl) {
       const cg = L.ll || (L.ll = Cesium.Cartographic.fromCartesian(L.pos));
       const g = tiles.getHeight(cg, scene) ?? scene.globe?.getHeight(cg);
       if (Number.isFinite(g) && g > -450 && g < 9000) {
-        L.pos = Cesium.Cartesian3.fromRadians(cg.longitude, cg.latitude, g + 30);
+        L.pos = Cesium.Cartesian3.fromRadians(cg.longitude, cg.latitude, g + (L.p.kind==='street'?3:30));
         L.grounded = true;
       } else {
         L.groundDelay = Math.min(2000, (L.groundDelay || 0) + 250);

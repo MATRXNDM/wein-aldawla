@@ -9,6 +9,7 @@
   't-camera':['المنظور','M3 8h4l2-3h6l2 3h4v11H3Z M15 13a3 3 0 1 1-6 0 3 3 0 1 1 6 0'],
   't-tour':['جولة','M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3Zm6-3v15m6-12v15'],
   't-3d':['مباني','M3 20h18M5 20V6l8-3v17m0-11h6v11M9 8v1m0 3v1m0 3v1m7-5v1m0 3v1'],
+  't-street':['الشارع','M12 5.5a2 2 0 1 1 0-4 2 2 0 1 1 0 4ZM9 8h6v6h-1v6h-4v-6H9ZM6 18c-5 2 0 4.500 6 4.500s11-2.500 6-4.500'],
   't-measure':['قياس','M3 16 16 3l5 5L8 21ZM6 13l2 2m1-5 2 2m1-5 2 2'],
   'settings-button':['الإعدادات','M4 6h5m5 0h6M4 12h9m5 0h2M4 18h2m5 0h9M9 4v4h5V4Zm4 6v4h5v-4ZM6 16v4h5v-4Z']
  };
@@ -29,7 +30,7 @@
   b.replaceChildren(svg,text);
  }
  // Order follows the RTL dock and its keyboard navigation.
- const dockOrder=['t-search','t-flyer','t-pins','t-tour','t-camera','t-measure','t-3d','t-full','settings-button'];
+ const dockOrder=['t-search','t-flyer','t-pins','t-tour','t-camera','t-measure','t-street','t-3d','t-full','settings-button'];
  for(const key of dockOrder){
   const button=document.querySelector('#tools [data-part="'+key+'"],#tools #'+key);
   if(button)button.parentElement.append(button);

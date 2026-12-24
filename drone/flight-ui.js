@@ -1,6 +1,6 @@
 // UI state is bounded; map redraws and the single shadow update run at most 5 Hz.
 const motionPreference = matchMedia("(prefers-reduced-motion: reduce)");
-const prefs = { invertMouseY: false, labelSize: "normal", reduceMotion: motionPreference.matches, sensitivity: 1, speed: 1, cityNames: true, officialNames: true, transportNames: true, tint: true, helpSeen: false, nightMode: false, mapScale: false, mapRotate: false, cameraDistance: 1 };
+const prefs = { invertMouseY: false, labelSize: "normal", reduceMotion: motionPreference.matches, sensitivity: 1, speed: 1, cityNames: true, officialNames: true, transportNames: true, streetNames: true, tint: true, helpSeen: false, nightMode: false, mapScale: false, mapRotate: false, cameraDistance: 1 };
 try {
   const saved = JSON.parse(localStorage.getItem('drone-prefs') || '{}');
   if (['small','normal','large'].includes(saved.labelSize)) prefs.labelSize = saved.labelSize;
@@ -72,6 +72,7 @@ for (const k of Object.keys(prefs)) {
 }
 function labelEnabled(L,camHigh=0) {
   if(L.p.kind==='pin')return !prefs.hideAll&&(!L.sightKey||L.exact||typeof mapFrameTarget==='undefined'||mapFrameTarget?.sightKey!==L.sightKey);
+  if(L.p.kind==='street')return prefs.streetNames&&!prefs.hideAll;
   if(prefs.hideAll||!countrySelected(L.iso||placeCountry(L.p)))return false;
   const k=L.p.kind;
   // Switched off with "−" (regions-runtime.js): its name goes too.
