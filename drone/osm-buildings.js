@@ -12,7 +12,8 @@ let lib=null, src=null, boxes=null, busy=false;
 const loaded=new Map();   // "x/y" -> {primitive, state}
 // Off at start (owner, 11 Dec): the player turns them on. osm3dOn is a new key so older saved prefs (which stored
 // osmBuildings:true by default) start off too.
-prefs.osmBuildings=(()=>{try{return JSON.parse(localStorage.getItem('drone-prefs')||'{}').osm3dOn===true;}catch(_){return false;}})();prefs.osm3dOn=prefs.osmBuildings;
+// Never on by itself (owner, 25 Dec): off at every start, until the player presses the button.
+prefs.osmBuildings=prefs.osm3dOn=false;
 
 async function libs(){
   if(lib)return lib;

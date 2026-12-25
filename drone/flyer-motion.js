@@ -652,7 +652,10 @@ function createFlightRig(model, f, size, seed) {
       C3.multiplyByScalar(cam.upWC,-s.aimOffset*distance*Math.tan(cam.frustum.fovy*.5),offset);
       C3.add(origin,offset,origin);
     }
-    const scale=FlyerMotion.scale(s,distance,cam.frustum.fovy||1,canvas.clientWidth||1,canvas.clientHeight||1);
+    // Full size up to 100 km, then a little smaller with every doubling of height: from space the player looks at the
+    // land, not at the back of the craft (owner, 25 Dec).
+    const height=st.h-(typeof ground==="number"&&Number.isFinite(ground)?ground:0),shrink=Math.max(.55,1-.15*Math.log2(Math.max(1,height/100000)));
+    const scale=FlyerMotion.scale(s,distance,cam.frustum.fovy||1,canvas.clientWidth||1,canvas.clientHeight||1)*shrink;
     model.scale=scale;
     attitude.heading=st.heading+f.yaw+s.yaw.x;
     attitude.pitch=soldier ? 0 : s.pitch.x; attitude.roll=s.roll.x;

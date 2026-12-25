@@ -17,7 +17,7 @@ const AttackWorld = (() => {
   }
   // The tiles still hold the intact city, so the aim ray and height checks have
   // to know which parts of it are already down.
-  let ruins=[],nukes=[],nukeViews=[],pending=null;
+  let ruins=[],nukes=[],nukeViews=[],pending=[];
   const down=(p,slack=1)=>{
     for(const s of ruins)if(p.h>s.h+7+slack&&R.distance(s,p)<s.r*.84)return s;
     return null;
@@ -39,6 +39,68 @@ const AttackWorld = (() => {
     }
     return near;
   }
+  // Cesium's own ray test turns every corner of every triangle into world space, for every ray:
+  // measuring the ground for one bomb (1,024 rays) took seconds of picture time. Keep a tile's
+  // triangles once, unpacked, and move the ray to them instead. Null = let Cesium do it.
+  const soups=new Map(),soupLimit=(typeof matchMedia==='function'&&matchMedia('(pointer: coarse)').matches?12:48)*1048576;let soupBytes=0;
+  const inside={o:new V(),d:new V()};
+  function unpack(content){
+    const model=content._model,graph=model?._sceneGraph,D=C.ComponentDatatype;
+    if(!model?._ready||!graph?._runtimeNodes||!C.ModelUtility?.getAttributeBySemantic)return undefined;
+    const parts=[];let bytes=0;
+    for(const node of graph._runtimeNodes){
+      if(node.node.instances)return null;
+      const matrix=M.multiplyTransformation(graph.computedModelMatrix,node.computedTransform,new M()),back=M.inverse(matrix,new M());
+      const side=C.Matrix3.determinant(M.getMatrix3(matrix,new C.Matrix3()))<0?-1:1;
+      for(const {primitive:g} of node.runtimePrimitives){
+        const a=C.ModelUtility.getAttributeBySemantic(g,C.VertexAttributeSemantic.POSITION),q=a?.quantization;
+        if(!g.indices||!a||q?.octEncoded||q&&a.normalized||C.AttributeType.getNumberOfComponents(q?q.type:a.type)!==3||g.primitiveType!==undefined&&g.primitiveType!==4)return null;
+        let list=g.indices.typedArray;
+        if(!list){
+          const type=g.indices.indexDatatype,Kind=type===5121?Uint8Array:type===5123?Uint16Array:Uint32Array;if(!g.indices.buffer)return null;
+          list=new Kind(g.indices.count);g.indices.buffer.getBufferData(list);
+        }
+        const type=q?q.componentDatatype:a.componentDatatype,size=D.getSizeInBytes(type),n=a.count;let from=a.typedArray,step=3,start=0;
+        if(!from){
+          if(!a.buffer)return null;
+          const mixed=a.byteStride!==undefined&&a.byteStride!==null&&a.byteStride!==3*size;if(mixed){step=a.byteStride/size;start=a.byteOffset/size;}
+          from=D.createTypedArray(type,n*step);a.buffer.getBufferData(from,mixed?0:a.byteOffset,0,n*step);
+        }
+        const xyz=new Float32Array(n*3),k=q?.quantizedVolumeStepSize,o=q?.quantizedVolumeOffset;
+        for(let i=0,j=start,w=0;i<n;i++,j+=step,w+=3){
+          if(k){xyz[w]=from[j]*k.x+o.x;xyz[w+1]=from[j+1]*k.y+o.y;xyz[w+2]=from[j+2]*k.z+o.z;}
+          else{xyz[w]=from[j];xyz[w+1]=from[j+1];xyz[w+2]=from[j+2];}
+        }
+        bytes+=xyz.byteLength+list.byteLength;parts.push({back,side,xyz,list});
+      }
+    }
+    return {parts,bytes};
+  }
+  function strike(content,ray,out){
+    let soup=soups.get(content);
+    if(soup===undefined){
+      try{soup=unpack(content);}catch(_){soup=null;}
+      if(soup===undefined)return undefined;
+      soups.set(content,soup);soupBytes+=soup?.bytes||0;
+      for(const [old,x] of soups){if(soupBytes<=soupLimit&&soups.size<400||old===content)break;soups.delete(old);soupBytes-=x?.bytes||0;}
+    }else{soups.delete(content);soups.set(content,soup);}   // newest last
+    if(!soup)return content.pick(ray,scene.frameState,out);
+    let best=Infinity;
+    for(const {back,side,xyz,list} of soup.parts){
+      const o=M.multiplyByPoint(back,ray.origin,inside.o),d=M.multiplyByPointAsVector(back,ray.direction,inside.d);
+      const ox=o.x,oy=o.y,oz=o.z,dx=d.x*side,dy=d.y*side,dz=d.z*side;
+      for(let i=0;i+2<list.length;i+=3){
+        const a=list[i]*3,b=list[i+1]*3,c=list[i+2]*3,x=xyz[a],y=xyz[a+1],z=xyz[a+2];
+        const ax=xyz[b]-x,ay=xyz[b+1]-y,az=xyz[b+2]-z,bx=xyz[c]-x,by=xyz[c+1]-y,bz=xyz[c+2]-z;
+        const px=dy*bz-dz*by,py=dz*bx-dx*bz,pz=dx*by-dy*bx,det=ax*px+ay*py+az*pz;
+        if(det<1e-9)continue;
+        const tx=ox-x,ty=oy-y,tz=oz-z,u=tx*px+ty*py+tz*pz;if(u<0||u>det)continue;
+        const qx=ty*az-tz*ay,qy=tz*ax-tx*az,qz=tx*ay-ty*ax,v=dx*qx+dy*qy+dz*qz;if(v<0||u+v>det)continue;
+        const t=(bx*qx+by*qy+bz*qz)/det*side;if(t>=0&&t<best)best=t;
+      }
+    }
+    return best<Infinity?C.Ray.getPoint(ray,best,out):undefined;
+  }
   let hitError=0;   // how coarse the tile was that answered, in metres
   function nearest(ray,limit=Infinity){
     const list=tiles?._selectedTiles;
@@ -54,7 +116,7 @@ const AttackWorld = (() => {
     let best=null,range=limit;
     for(const {tile,near} of candidates){
       if(near>range)break;
-      const p=tile.content.pick(ray,scene.frameState,hitPoint);
+      const p=strike(tile.content,ray,hitPoint);
       if(!valid(p))continue;
       const d=V.distance(p,ray.origin);
       if(d<range){range=d;hitError=tile.geometricError||0;best=V.clone(p,best||new V());}
@@ -265,10 +327,14 @@ const AttackWorld = (() => {
   }
   function clear(){
     for(const body of cars)body.show=false;
-    displayed.clear();fires.length=shown.length=0;ruins=[];nukes=[];nukeViews=[];pending=null;AttackNuke.clear();current=null;refresh=0;revision=-1;
+    displayed.clear();fires.length=shown.length=0;ruins=[];nukes=[];nukeViews=[];pending=[];AttackNuke.clear();AttackGround.clear();current=null;refresh=0;revision=-1;
     streets.clear();jobs.length=0;AttackDamage.upload([]);
     endFrame();
   }
+  // From high up the eye reaches further, and what was destroyed must stay destroyed.
+  const nukeRange=()=>Math.min(120000,Math.max(16000,(viewer.camera.positionCartographic?.height||0)*4));
+  // The surface the player really meets: the crater, not the street that used to be there.
+  function solid(p){const h=height(p);return Number.isFinite(h)&&nukes.length?AttackNuke.standing(nukes,p,h,Date.now()):h;}
   function prepare(){AttackDamage.attach(tiles);}
   function update(record,dt,focus,now,seconds=0) {
     if(current!==record){clear();current=record;}
@@ -280,11 +346,12 @@ const AttackWorld = (() => {
       refresh=.4;revision=record.revision;
       const pos=viewer.camera.positionWC||world(st),ranked=[];
       ruins=[];
-      nukes=record.nearby(st,16000).filter(s=>s.type===R.NUKE).sort((a,b)=>R.distance(a,st)-R.distance(b,st)).slice(0,AttackNuke.SHOWN).sort((a,b)=>a.index-b.index);
+      nukes=record.nearby(st,nukeRange()).filter(s=>s.type===R.NUKE).sort((a,b)=>R.distance(a,st)-R.distance(b,st)).slice(0,AttackNuke.SHOWN).sort((a,b)=>a.index-b.index);
       nukeViews=nukes.map(s=>nukeViews.find(v=>v.site===s)||{site:s,kind:R.NUKE,r:s.r,seed:s.seed,center:world(s),basis:frame(s)});
-      if(nukes.length)prepare();
+      if(nukes.length){prepare();AttackGround.attach();}
+      AttackGround.set(nukes,nukes.length?record.nearby(st,nukeRange()+2000).filter(s=>s.type===R.PIT||s.type===R.BOWL&&nukes.some(n=>R.distance(n,s)<n.r)):[],now);
       for(const s of record.nearby(st,12000)){
-        if(s.type===R.NUKE)continue;
+        if(s.type===R.NUKE||s.type===R.PIT)continue;
         if(s.type===R.GONE){displayed.delete(s);continue;}
         if(s.type===R.RUIN)ruins.push(s);
         let v=displayed.get(s);
@@ -295,11 +362,14 @@ const AttackWorld = (() => {
       }
       ranked.sort((a,b)=>a.rank-b.rank);
       if(ranked.length&&ranked[0].d<9000)prepare();
-      if(ranked.length>AttackDamage.max)ranked.length=AttackDamage.max;
-      shown.length=0;shown.push(...ranked);
-      if(displayed.size>600)displayed.clear();
+      if(ranked.length>AttackDamage.total)ranked.length=AttackDamage.total;
+      // A steady order, so the tiles' own lists change only when the damage does.
+      shown.length=0;shown.push(...ranked);shown.sort((a,b)=>a.site.index-b.site.index);
+      if(displayed.size>1500)displayed.clear();
       fires.length=0;
-      for(const v of [...ranked].sort((a,b)=>a.d-b.d))
+      // The player's latest hits burn first, then whatever is nearest.
+      const fresh=v=>now-v.site.last<90000?0:1;
+      for(const v of [...ranked].sort((a,b)=>fresh(a)-fresh(b)||a.d-b.d))
         if(now-v.site.last<1500000&&v.d<4500&&fires.length<budget.smoke)fires.push(v);
       basisHere=frame(st);
     }
@@ -310,9 +380,10 @@ const AttackWorld = (() => {
       v.heat=Math.max(0,1-age/(s.type===R.HOLE?240:900));
     }
     // One survey at a time, the falling bomb first.
-    const wait=pending?AttackNuke.field(pending):nukes.map(AttackNuke.field).find(f=>f.reach<1e6)||(nukes.length?AttackNuke.field(nukes[Math.floor(seconds)%nukes.length]):null);
-    if(wait)AttackNuke.survey(wait,p=>[height(p),hitError],touch?3:wait.reach<1e6?6:1.5,now);
-    for(const v of nukeViews){v.front=AttackNuke.reach(v.site,now);v.heat=Math.max(0,1-(now-v.site.last)/900000);}
+    const next=pending.find(p=>AttackNuke.field(p).reach<1e6)||pending[0],wait=next?AttackNuke.field(next):[...nukes].sort((a,b)=>R.distance(a,st)-R.distance(b,st)).map(AttackNuke.field).find(f=>f.reach<1e6)||(nukes.length?AttackNuke.field(nukes[Math.floor(seconds)%nukes.length]):null);
+    if(wait)AttackNuke.survey(wait,p=>[height(p),hitError],touch?2:wait.reach<1e6?3:1,now);
+    AttackGround.update(now,seconds);
+    for(const v of nukeViews){v.front=AttackNuke.reach(v.site,now);v.ground=AttackGround.ready(v.site);v.heat=Math.max(0,1-(now-v.site.last)/900000);}
     if(basisHere)AttackDamage.upload(shown,viewer.camera.viewMatrix,basisHere,seconds,nukeViews,nukes.length&&AttackDamage.ready?AttackNuke.pack(nukes):null);
   }
   // Paint small texture masks once. Noise stays fixed in the texture, so
@@ -377,11 +448,13 @@ const AttackWorld = (() => {
         if(!frameState.passes.render||frameState.passes.pick)return;
         for(let i=start;i<frameState.commandList.length;i++){
           const cmd=frameState.commandList[i];if(cmd.owner!==this)continue;
+          // Colour blends as usual. The alpha left in the picture says how much of a pixel is fire or
+          // smoke, so the night filter (sky.js) can tell them from the dark ground behind.
           state ||= C.RenderState.fromCache({depthTest:{enabled:true},depthMask:false,
-            blending:layer==='glow'?C.BlendingState.ADDITIVE_BLEND:C.BlendingState.ALPHA_BLEND});
+            blending:{...(layer==='glow'?C.BlendingState.ADDITIVE_BLEND:C.BlendingState.ALPHA_BLEND),functionSourceAlpha:C.BlendFunction?.ZERO,functionDestinationAlpha:C.BlendFunction?.ONE_MINUS_SOURCE_ALPHA}});
           // The OIT pass replaces blending. Submit light with depth testing
           // after opaque scenery, before the translucent smoke pass.
-          cmd.renderState=state;if(layer!=='smoke'&&layer!=='cloud')cmd.pass=C.Pass.OPAQUE;
+          cmd.renderState=state;cmd.pass=C.Pass.OPAQUE;
         }
       };
     }
@@ -393,7 +466,7 @@ const AttackWorld = (() => {
     if(!layers.flame)for(const k of ['flame','glow','cloud','smoke'])layers[k]=collection(k);
     return layers[name];
   }
-  const pools={},limits=touch?{flame:50,fire:60,core:36,glow:44,smoke:96,chip:14,cloud:130,blaze:12}:{flame:110,fire:150,core:90,glow:80,smoke:230,chip:40,cloud:330,blaze:26};
+  const pools={},limits=touch?{flame:50,fire:60,core:36,glow:44,smoke:96,chip:14,cloud:130,blaze:12}:{flame:110,fire:150,core:90,glow:80,smoke:230,chip:40,cloud:470,blaze:40};
   for(const kind of Object.keys(limits))pools[kind]={items:[],used:0,previous:0,tint:new C.Color()};
   function sprite(p,size,color,opacity=1,aspect=1,kind='glow',angle=0) {
     const pool=pools[kind];
@@ -437,8 +510,9 @@ const AttackWorld = (() => {
   // The burnt city keeps smoking for a quarter of an hour: scattered dark columns.
   function smoulder(v,now,time){
     const age=AttackNuke.age(v.site,now),old=(now-v.site.last)/1000;
-    if(age<16||old>900)return;
-    const eye=viewer.camera.positionWC,d=V.distance(eye,v.center);if(d>9000)return;
+    if(age<9||old>900)return;
+    const eye=viewer.camera.positionWC,d=V.distance(eye,v.center);if(d>30000)return;
+    const night=window.Sky?.darkness()||0,far=Math.min(2.2,Math.max(1,d/5000));
     const fade=Math.min(1,(age-16)/14)*Math.min(1,(900-old)/300),n=touch?6:13,f=AttackNuke.field(v.site);
     for(let i=0;i<n;i++){
       const a=i*2.4+v.seed,q=v.r*(.22+.95*((i*.618+v.seed)%1)),x=Math.cos(a)*q,y=Math.sin(a)*q;
@@ -446,14 +520,18 @@ const AttackWorld = (() => {
       const z=AttackNuke.level(f,x,y),wide=34+36*((i*.37+v.seed)%1);
       for(let k=0;k<5;k++){
         const u=(time*.021+k/5+i*.13)%1;
-        sprite(localPoint(v.basis,x+u*u*260,y+Math.sin(i+u*3)*wide*.4,z+wide*.3+u*430,point),wide*(1+3.6*u),u<.4?ash:pale,fade*Math.min(1,u*8)*(1-u)*.62,1.1,'smoke',i+u);
+        sprite(localPoint(v.basis,x+u*u*260,y+Math.sin(i+u*3)*wide*.4,z+wide*.3+u*430,point),wide*(1+3.6*u)*far,u<.4?ash:pale,fade*Math.min(1,u*8)*(1-u)*.62,1.1,'smoke',i+u);
       }
-      if(i<5)sprite(localPoint(v.basis,x,y,z+8,point),wide*1.7,hot,.30*fade*(.8+.2*Math.sin(time*7+i)));
+      // The fire at its foot, and at night the smoke above it catches the light.
+      const beat=.8+.2*Math.sin(time*7+i*2);
+      if(d<12000)sprite(localPoint(v.basis,x,y,z+wide*.35,point),wide*.95*far,hot,.80*fade*beat,1.25,'blaze',.1*Math.sin(time*3+i));
+      sprite(localPoint(v.basis,x,y,z+wide*.3,point),wide*(2.4+2.2*night)*far,hot,(.26+.22*night)*fade*beat);
     }
   }
   function burn(now,time){
     animateCars(now);
-    for(const v of nukeViews)smoulder(v,now,time);
+    const smoky=nukeViews.length>8?[...nukeViews].sort((a,b)=>R.distance(a.site,st)-R.distance(b.site,st)).slice(0,8):nukeViews;
+    for(const v of smoky)smoulder(v,now,time);
     let hotCount=0;
     for(const v of fires){
       const s=v.site,age=Math.max(0,(now-s.last)*.001),r=v.r;
@@ -488,10 +566,11 @@ const AttackWorld = (() => {
     }
   }
   // --- called by attack.js
-  function expect(p){pending={lon:p.lon,lat:p.lat,h:p.h,r:R.NUKE_RADIUS,seed:0};}
+  function expect(p){pending.push({lon:p.lon,lat:p.lat,h:p.h,r:R.NUKE_RADIUS,seed:0});if(pending.length>8)pending.shift();}
   const sunDirection=new V();
-  function detonate(site){
-    if(pending){AttackNuke.adopt(pending,site);pending=null;}
+  function detonate(site,p){
+    const i=pending.findIndex(q=>q.lon===p.lon&&q.lat===p.lat);
+    if(i>=0){const [q]=pending.splice(i,1);if(q.lon===site.lon&&q.lat===site.lat)AttackNuke.adopt(q,site);}
     refresh=0;
     const basis=frame(site),inverse=M.inverseTransformation(basis,new M());
     const sun=M.multiplyByPointAsVector(inverse,scene.light?.direction?V.negate(scene.light.direction,sunDirection):V.normalize(viewer.camera.positionWC,sunDirection),new V());
@@ -500,5 +579,21 @@ const AttackWorld = (() => {
     AttackNuke.burst(site,basis,V.normalize(sun,sun));
   }
   function cloud(dt){AttackNuke.draw(dt,viewer.camera.positionWC,sprite);}
-  return {get coarse(){return hitError;},expect,detonate,cloud,casing,aim,world,geo,groundPoint,surface,height,at,frame,update,burn,clear,prepare,sprite,endFrame,touch};
+  // The outline of the building at p above a given height: walk outward from the hit while the map stays high.
+  function extent(p,floor){
+    const step=11,n=8,dir=p.dir||{x:0,y:1},seen=new Map(),start=performance.now();
+    const high=(i,j)=>{const key=i+','+j;if(seen.has(key))return seen.get(key);const q=R.offset(p,i*step,j*step);q.h=8000;const h=height(q),ok=Number.isFinite(h)&&h>floor+7;seen.set(key,ok);return ok;};
+    const queue=[],inside=[];
+    for(const d of [6,14,24,34]){const i=Math.round(dir.x*d/step),j=Math.round(dir.y*d/step);if(high(i,j)){queue.push([i,j]);break;}}
+    const took=new Set(queue.map(String));
+    while(queue.length&&performance.now()-start<45){
+      const [i,j]=queue.shift();inside.push([i,j]);
+      for(const [a,b] of [[i+1,j],[i-1,j],[i,j+1],[i,j-1]]){const k=a+','+b;if(Math.abs(a)>n||Math.abs(b)>n||took.has(k)||!high(a,b))continue;took.add(k);queue.push([a,b]);}
+    }
+    if(inside.length<3)return null;
+    const x=inside.reduce((s,c)=>s+c[0],0)/inside.length*step,y=inside.reduce((s,c)=>s+c[1],0)/inside.length*step;
+    const r=Math.max(...inside.map(c=>Math.hypot(c[0]*step-x,c[1]*step-y)))+step*.6;
+    return {...R.offset(p,x,y),r};
+  }
+  return {extent,burning:()=>nukeViews.filter(v=>v.heat>0).sort((a,b)=>b.heat-a.heat),solid,strike,get coarse(){return hitError;},expect,detonate,cloud,casing,aim,world,geo,groundPoint,surface,height,at,frame,update,burn,clear,prepare,sprite,endFrame,touch};
 })();

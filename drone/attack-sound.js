@@ -48,6 +48,8 @@ const AttackSound = (() => {
     }
     pump();
   }
+  // True once the sounds are read in, or on their way.
+  function prime(){const a=audio();if(!a)return false;load(a);return true;}
   function start(id) {
     stop();dragon=id==='dragon';FlightAudio.combat(true);
     const a=audio();
@@ -196,5 +198,5 @@ const AttackSound = (() => {
     a.target(breath.wind.fl.frequency,650+power*1500);
     if(breath.growl)a.target(breath.growl.volume,.125+.36*power);
   }
-  return {start,stop,report,noise,roar,flame,stopRadio,missile,stopMissiles};
+  return {prime,start,stop,report,noise,roar,flame,stopRadio,missile,stopMissiles};
 })();

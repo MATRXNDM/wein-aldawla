@@ -105,7 +105,7 @@ async function loadCityChunks(kind){
   proto.requestContent=function(){
     const key=this._serverKey,stats=this._tileset?._statistics;
     if(key&&stats&&S.throttleRequests&&!this.hasEmptyContent&&!this.hasMultipleContents&&
-      (S.statistics.numberOfActiveRequests>=S.maximumRequests||!S.serverHasOpenSlots(key))){
+      (S.statistics.numberOfActiveRequests>=S.maximumRequests||!S.serverHasOpenSlots(key)||window.TileWork?.waiting>30)){
       ++stats.numberOfAttemptedRequests;   // keeps tilesLoaded honest
       return undefined;
     }

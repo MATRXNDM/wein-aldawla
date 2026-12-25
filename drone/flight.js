@@ -77,9 +77,11 @@ let pendingTurn=0, pendingLook=0;
 function resetFlightLook() {pendingTurn=pendingLook=0;}
 document.addEventListener('pointerlockchange',resetFlightLook);
 addEventListener('blur',resetFlightLook);
+// Straight down to well above the horizon. It used to stop at the horizon, which felt stuck.
+const LOOK_DOWN=-1.55, LOOK_UP=.6;
 function adjustFlightLook(dx,dy) {
   st.heading+=dx; aim.heading=st.heading;
-  aim.look=st.look=Math.max(-1.55,Math.min(-.05,st.look+dy));
+  aim.look=st.look=Math.max(LOOK_DOWN,Math.min(LOOK_UP,st.look+dy));
 }
 function advanceFlightLook(dt) {
   if(!pendingTurn&&!pendingLook) return;
@@ -95,7 +97,7 @@ function advanceFlightLook(dt) {
 }
 addEventListener("mousemove", e => {
   if (document.hidden || document.pointerLockElement !== document.body || flight || panelOpen()) return;
-  const dx=e.movementX*.003*prefs.sensitivity, dy=-e.movementY*.002*prefs.sensitivity*(prefs.invertMouseY?-1:1);
+  const dx=e.movementX*.003*prefs.sensitivity, dy=-e.movementY*.003*prefs.sensitivity*(prefs.invertMouseY?-1:1);
   if(typeof flightRig!=='undefined' && flightRig) { pendingTurn+=dx; pendingLook+=dy; }
   else adjustFlightLook(dx,dy);
 });

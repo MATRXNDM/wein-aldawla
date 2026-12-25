@@ -11,7 +11,7 @@ const AttackMode=(()=>{
   const local=(x,y,z)=>C.Matrix4.multiplyByPoint(drone.modelMatrix,new V(x*drone.scale,y*drone.scale,z*drone.scale),new V());
   const count=n=>numbers.format(Math.round(n));
   let id=null,record=null,run=null,lastRun=null,clock=0,power=0,charge=0,pulse=0,roar=0;
-  let glow=0,shake=0,quake=null,flare0=-99,view=null,hurt=0,decoy=0,focus=null,beam=null,warning='',warnTime=0;
+  let glow=0,shake=0,quake=null,flare0=-99,flareSize=1,bombAt0=-9,primed=false,hurt=0,decoy=0,focus=null,beam=null,warning='',warnTime=0;
   let checkAt=0,saveAt=0,saveBy=0,savedRevision=-1,ready=false,aimOffset=0;
   const mig=()=>id==='mig23';
   const active=()=>!!(record&&drone&&!document.hidden&&!photoMode&&!prefs.hideAll&&!flight&&!panelOpen()&&!$('start-cover'));
@@ -65,6 +65,7 @@ const AttackMode=(()=>{
       btn.textContent='تمّ التصفير';setTimeout(()=>{btn.textContent=label;},1500);
     };
   }
+  {const b=document.createElement('button');b.type='button';b.textContent='حصيلة آخر هجوم';b.onclick=()=>{if(!lastRun)return;closePanels();showTotals();togglePanel('attack-results');};settings.append(b);}
   $('settings-panel').append(settings);
   const help=document.createElement('p');help.id='attack-help';
   $('keys').prepend(help);
@@ -76,8 +77,12 @@ const AttackMode=(()=>{
     fire.querySelector('span').textContent=mig()?'صاروخ':'نار';
     help.hidden=!record;
     help.textContent='وضع القتال F · إطلاق: زر الماوس اليمين'+(mig()?' · قنبلة نووية Q · شعلات B':'');
-    toggle.hidden=!record;
+    toggle.hidden=!record;mend.hidden=!record?.sites.length;
   }
+  // Put the city back whenever the player likes. The totals stay; only the damage goes.
+  const mend=document.createElement('button');mend.type='button';mend.id='attack-mend';mend.className=toggle.className;mend.textContent='🏗 صلّح المدينة';mend.title='رجّع المدينة متل ما كانت';mend.hidden=true;
+  toggle.parentElement?.insertBefore(mend,toggle.nextSibling);
+  mend.onclick=()=>{if(!record)return;shots.length=bursts.length=falls.length=0;record.mend();W.clear();mend.hidden=true;notice('رجعت المدينة متل ما كانت',2.5);};
   function release(){
     held.clear();fire.classList.remove('held');beam=null;charge=power=0;A.flame(null);
   }
@@ -85,7 +90,7 @@ const AttackMode=(()=>{
     release();A.stop();record?.save();run=lastRun=null;focus=null;aimOffset=0;
     shots.length=bursts.length=falls.length=seekers.length=flares.length=0;
     savedRevision=-1;saveAt=saveBy=0;
-    shake=glow=hurt=decoy=0;quake=view=null;flare0=-99;warnTime=checkAt=0;ready=false;
+    shake=glow=hurt=decoy=0;quake=null;flare0=-99;warnTime=checkAt=0;ready=false;
     if(drone&&id==='dragon'&&flyerCur.id===id){drone.color=C.Color.WHITE;drone.silhouetteSize=0;}
     hud.hidden=true;hud.classList.remove('live');toggle.setAttribute('aria-pressed','false');
     toggle.textContent='⚔️';flash.style.background='';
@@ -103,12 +108,15 @@ const AttackMode=(()=>{
     seekers.length=0;hud.classList.remove('live');toggle.setAttribute('aria-pressed','false');
     toggle.textContent='⚔️';
     if(!mig())A.noise('pant');
-    showTotals();if(active()){togglePanel('attack-results');panelReturnFocus=$('c');}
+    // A window here took the mouse away in mid-flight. The full table is in the settings.
+    showTotals();const hits=record.stats.hits-lastRun.base.hits;notice(hits?'طفّيت وضع القتال · ضربات هالمرّة '+count(hits):'طفّيت وضع القتال',2.5);
   }
   function feedback(point,kind){
     const f=R.feedback(dist(point,dronePos()),kind);
     if(kind==='bomb'){
-      quake={at:clock+f.delay,size:f.shake};flare0=clock;
+      quake={at:clock+f.delay,size:f.shake};
+      // One after another must not strobe: only the first of a string lights the whole sky.
+      flareSize=clock-flare0<6?.22:1;if(flareSize===1)flare0=clock;
       if(!prefs.reduceMotion)setTimeout(()=>navigator.vibrate?.([400,120,300,120,200]),f.delay*1000);
       A.noise('bomb',Math.max(.45,f.volume),f.delay);return;
     }
@@ -118,11 +126,13 @@ const AttackMode=(()=>{
   }
   const strike=guard(function strike(p,kind,strength=0){
     const sortie=run||lastRun;if(!sortie)return;
+    if(kind!=='bomb')p.extent=floor=>W.extent(p,floor);
+    p.razed=kind!=='bomb'&&AttackGround.height(p)!==null;
     const now=Date.now(),{site,level}=sortie.hit(p,kind,strength,st,now);
     focus=site;
     if(mig()&&run)A.report(level);
     const point=W.world(p);
-    if(kind==='bomb'){W.detonate(site);watch(site);}
+    if(kind==='bomb'){W.detonate(site,p);}
     feedback(point,kind);
     if(kind==='missile'){
       const b=bursts.length>=maxBursts?bursts.shift():spent.pop()||{};
@@ -141,48 +151,6 @@ const AttackMode=(()=>{
     }
     if(!run)showTotals();
   });
-  // Nobody inside a five-kilometre cloud can see it. Stand well back for a while; the
-  // plane flies on meanwhile, and any key hands the view straight back.
-  const WATCH=17,eyePoint=new V(),lookPoint=new V(),lookAt=new V(),upward=new V();
-  function watch(site){
-    const d=R.distance(site,st);
-    if(d>7000||st.h-site.h>6000)return;
-    const back=d>60?Math.atan2((st.lon-site.lon)*Math.cos(st.lat*Math.PI/180),st.lat-site.lat):st.heading+Math.PI;
-    view={site,basis:W.frame(site),back,age:0};
-    notice('اضغط أي زر لترجع لطيّارتك',5);
-  }
-  function unwatch(){if(view)view=null;}
-  // Ride down behind the bomb first, so it can be seen at all.
-  function ride(s){
-    if(!active()||!shots.includes(s)){view=null;return;}
-    const p=bombAt(s,eyePoint),b=W.frame(W.geo(p)),u=s.age/s.duration,far=17-3*u,h=s.heading+.55-.35*u;
-    V.clone(p,lookPoint);
-    W.at(b,-Math.sin(h)*far,-Math.cos(h)*far,5+8*u,eyePoint);
-    V.normalize(V.subtract(lookPoint,eyePoint,lookAt),lookAt);V.normalize(eyePoint,upward);
-    viewer.camera.setView({destination:eyePoint,orientation:{direction:lookAt,up:upward}});
-  }
-  function watching(dt){
-    if(!view)return;
-    run?.touch();
-    if(view.shot){ride(view.shot);return;}
-    const t=view.age+=dt,e=1-Math.exp(-t/9),far=4300+3300*e,b=view.back+t*.008;
-    if(t>WATCH||!active()){
-      const site=view.site;view=null;
-      // Come back beside the cloud, facing it, not inside its stem.
-      if(active()&&R.distance(site,st)<2600){
-        const p=R.offset(site,Math.sin(b)*3400,Math.cos(b)*3400);
-        st.lon=p.lon;st.lat=p.lat;st.h=Math.max(st.h,site.h+900);
-        st.heading=aim.heading=(b+Math.PI)%(Math.PI*2);st.look=aim.look=-.12;
-      }
-      return;
-    }
-    W.at(view.basis,Math.sin(b)*far,Math.cos(b)*far,820+240*e,eyePoint);
-    W.at(view.basis,0,0,420+AttackNuke.height(t)*.44,lookPoint);
-    V.normalize(V.subtract(lookPoint,eyePoint,lookAt),lookAt);V.normalize(eyePoint,upward);
-    viewer.camera.setView({destination:eyePoint,orientation:{direction:lookAt,up:upward}});
-  }
-  addEventListener('keydown',e=>{if(!e.repeat)unwatch();},true);
-  addEventListener('pointerdown',e=>{if(e.pointerType!=='mouse')unwatch();},true);
   // Level direction of a shot, so a hole knows which way is out of the wall.
   function heading(from,p){
     const x=(p.lon-from.lon)*Math.cos(p.lat*Math.PI/180),y=p.lat-from.lat,d=Math.hypot(x,y);
@@ -211,16 +179,16 @@ const AttackMode=(()=>{
     }
   });
   const rack=[.3,0,-2];   // under the belly, in the model's own metres
+  // As many as the player likes. Each drops straight down from where the plane is.
   function bomb(){
-    if(shots.some(s=>s.kind==='bomb')){notice('القنبلة لسّا نازلة',1.4);return;}
-    const h=W.surface(st,ground),alt=Math.max(1,st.h-h);
-    const duration=Math.min(7,Math.sqrt(2*alt/9.81));
-    const p=R.offset(st,Math.sin(st.heading)*vel.f*duration,Math.cos(st.heading)*vel.f*duration);
-    p.h=W.surface(p,h);
+    if(clock-bombAt0<.28)return;
+    bombAt0=clock;
+    const start=drone.show?local(...rack):V.clone(dronePos()),p=W.geo(start),top=p.h;
+    p.h=W.surface(p,ground);
+    const alt=Math.max(1,top-p.h),duration=Math.max(.5,Math.min(6.5,Math.sqrt(2*alt/9.81)));
     const shot=recycledShots.pop()||{};
     shot.kind='bomb';shot.dir=null;shot.age=0;shot.duration=duration;shot.p=p;shot.alt=alt;
-    shot.heading=st.heading;shot.scale=drone.scale;shot.start=drone.show?local(...rack):V.clone(dronePos());shot.end=W.world(p);shots.push(shot);W.groundPoint(p);W.expect(p);
-    view={shot};notice('اضغط أي زر لترجع لطيّارتك',3);
+    shot.heading=st.heading;shot.scale=drone.scale;shot.start=start;shot.end=W.world(p);shots.push(shot);W.groundPoint(p);W.expect(p);
     A.noise('whistle',1,0,duration);
   }
   function flare(){
@@ -309,7 +277,9 @@ const AttackMode=(()=>{
   function advance(dt,pos){
     sync();if(!record)return;
     clock+=dt;
-    const ok=active();hud.hidden=!ok||!run&&!hurt;
+    // Reading the sounds in takes a tenth of a second: do it before the mode is switched on.
+    if(!primed&&mig()&&clock>3)primed=A.prime();
+    const ok=active();hud.hidden=!ok||!run&&!hurt&&clock>=warnTime;
     if(!ok&&held.size)release();
     hurt=Math.max(0,hurt-dt);decoy=Math.max(0,decoy-dt);
     if(run){
@@ -340,11 +310,13 @@ const AttackMode=(()=>{
     }
     // Trailing debounce, with a hard checkpoint during sustained firing.
     if(savedRevision!==record.revision){
-      savedRevision=record.revision;saveAt=clock+2;saveBy ||= clock+5;
+      savedRevision=record.revision;mend.hidden=!record.sites.length;saveAt=clock+2;saveBy ||= clock+5;
     }
     if(saveAt&&clock>=Math.min(saveAt,saveBy)){record.save();saveAt=saveBy=0;}
     const rage=run&&!mig()&&!prefs.reduceMotion?Math.max(0,Math.min(1,run.seconds*5,(2.65-run.seconds)*1.65)):0;
-    aimOffset+=((ok&&run?.39:0)-aimOffset)*(1-Math.exp(-dt*7));
+    // Looking down, the plane goes back to the middle, so what falls from it stays in view.
+    const steep=Math.max(0,Math.min(1,(-st.look-.65)/.5));
+    aimOffset+=((ok&&run?.39*(1-steep):0)-aimOffset)*(1-Math.exp(-dt*7));
     if(flightRig){flightRig.state.rage=rage;flightRig.state.breathingFire=!!(run&&!mig()&&held.size&&beam);flightRig.state.aimOffset=aimOffset;}
     if(!mig()&&drone){
       glow=run?Math.min(1,glow+dt*4):Math.max(0,glow-dt*.38);
@@ -358,13 +330,12 @@ const AttackMode=(()=>{
       const t=clock-quake.at;
       if(t>9)quake=null;else shake=Math.max(shake,quake.size*.55*Math.exp(-t*.42)*(.6+.4*Math.sin(t*5)));
     }
-    watching(dt);
     if(shake>.00015&&!prefs.reduceMotion){
       viewer.camera.lookRight(shake*Math.sin(clock*107));viewer.camera.lookUp(shake*.78*Math.cos(clock*89));
     }
     shake*=Math.exp(-dt*6.8);
     // The flash fills the sky at once, holds, and fades. Calmer when motion is reduced.
-    const lit=clock-flare0,white=lit>7?0:(prefs.reduceMotion?.8:.97)*(lit<.25?1:Math.exp(-(lit-.25)*1.15));
+    const lit=clock-flare0,white=lit>7?0:flareSize*(prefs.reduceMotion?.8:.97)*(lit<.25?1:Math.exp(-(lit-.25)*1.15));
     if(white||hurt||flash.style.background){
       flash.style.background=hurt>0?'radial-gradient(ellipse,transparent 44%,rgba(205,25,10,'+Math.min(.55,hurt*.48)+'))':
         (white>.01?'rgba(255,'+Math.round(222+30*white)+','+Math.round(170+72*white)+','+white.toFixed(3)+')':'');
@@ -487,7 +458,7 @@ const AttackMode=(()=>{
     const u=Math.min(1,s.age/s.duration),p=V.lerp(s.start,s.end,u,out),normal=V.normalize(s.start,trailPoint);
     return V.add(p,V.multiplyByScalar(normal,(u-u*u)*s.alt,normal),p);
   }
-  const pose=new C.HeadingPitchRoll(),poseMatrix=new C.Matrix4(),HUNG=1.1;let bombSize=1;
+  const pose=new C.HeadingPitchRoll(),poseMatrix=new C.Matrix4(),HUNG=1.6;let bombSize=1;
   function posed(p,heading,pitch,turn){
     pose.heading=heading-Math.PI/2;pose.pitch=pitch;pose.roll=turn;
     const m=C.Transforms.headingPitchRollToFixedFrame(p,pose,undefined,undefined,poseMatrix);
@@ -498,7 +469,7 @@ const AttackMode=(()=>{
     const now=Date.now();
     W.update(record,dt,focus,now,clock);
     W.cloud(dt);
-    if(run&&mig()&&!view&&drone?.show&&!shots.some(s=>s.kind==='bomb')){
+    if(run&&mig()&&drone?.show&&clock-bombAt0>.5){
       // The next one hangs under the plane, turning with it.
       const m=C.Matrix4.clone(drone.modelMatrix,poseMatrix);bombSize=drone.scale*HUNG;
       C.Matrix4.multiplyByTranslation(m,new V(rack[0]*drone.scale,rack[1]*drone.scale,rack[2]*drone.scale),m);
@@ -535,10 +506,17 @@ const AttackMode=(()=>{
       const s=shots[j],u=s.age/s.duration,p=V.lerp(s.start,s.end,u,flow);
       if(s.kind==='bomb'){
         bombAt(s,p);
-        // Nose drops as it gathers speed.
-        // The model's size follows the camera, so start at that size and end near the real one.
-        bombSize=Math.max(1.5,Math.min(3,(s.scale||1)*HUNG));
-        W.casing(posed(p,s.heading,-Math.min(1.35,.1+u*1.7),clock*.6));
+        // Large enough on screen to follow all the way down, whatever the height.
+        const away=dist(p,viewer.camera.positionWC),size=Math.max((s.scale||1)*HUNG,Math.min(95,away*.027));bombSize=size;
+        W.casing(posed(p,s.heading,-Math.min(1.5,.1+u*4),clock*.6));
+        const up=V.normalize(p,trailPoint);
+        for(let i=1;i<=7;i++){const q=V.add(p,V.multiplyByScalar(up,size*(1.6+i*1.5),blastPoint),blastPoint);if(i*size*1.5<s.alt*u)W.sprite(q,size*(1.1+.28*i),pale,.8*(1-i/8),1,'smoke',i);}
+        // A flare burning on its tail: seen from above against any ground.
+        {const q=V.add(p,V.multiplyByScalar(up,size*2.3,blastPoint),blastPoint);W.sprite(q,size*3.4,orange,1);W.sprite(q,size*1.5,whiteHot,1);}
+        // Where it will land.
+        const far=dist(s.end,viewer.camera.positionWC),beat=.55+.45*Math.sin(clock*11);
+        const mark=V.add(s.end,V.multiplyByScalar(up,45,blastPoint),blastPoint);
+        W.sprite(mark,far*.16,missileHot,beat);W.sprite(mark,far*.08,missileHot,beat);W.sprite(mark,far*.035,whiteHot,1);
       }else{
         W.sprite(p,7,warm);
         const n=dist(p,pos)>1300?3:W.touch?5:9;
@@ -558,8 +536,6 @@ const AttackMode=(()=>{
     }
   }
   function drawFrame(dt,pos){
-    // The next updateCamera shows the plane again.
-    if(view&&drone)drone.show=false;
     try{draw(dt,pos);}finally{W.endFrame();}
   }
   return {advance:guard(advance),draw:guard(drawFrame),get record(){return record;},get current(){return run;}};

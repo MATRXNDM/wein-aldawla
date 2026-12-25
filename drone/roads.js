@@ -7,10 +7,44 @@
 const A=v=>v*Math.PI/180,inArabic=/[\u0600-\u06ff]/;
 
 // --- the real street ----------------------------------------------------------------
-function streetView(c=MapSearch.target(),heading=st.heading){
-  const turn=Math.round((heading*180/Math.PI%360+360)%360);
-  open('https://www.google.com/maps/@?api=1&map_action=pano&viewpoint='+c[1].toFixed(6)+','+c[0].toFixed(6)+'&heading='+turn+'&pitch=0&fov=80','_blank','noopener');
+// Google gives no way to ask "is there a picture here?" without a key, and a page that opens
+// only to say no is worse than no page. So look first: a mapped road for cars right by the
+// point, in a country Google has driven through. Where it only drove the main roads, only those.
+const DRIVEN=new Set('AD AL AR AU AT BE BG BR CA CH CL CO CZ DE DK DO EC EE ES FI FR GB GR GT HK HR HU ID IE IL IS IT JO JP KR LT LU LV MC ME MK MO MT MX MY NL NO NZ PE PH PL PR PT RO RS SE SG SI SK SM TH TR TW UA US UY ZA AE QA'.split(' ')),
+  MAIN=new Set('PS TN IN BD LK KH LA VN KG KZ MN BO PA SN GH NG KE UG RW BW LS SZ RU BT CR'.split(' '));
+const looks=new Map();
+async function findStreet(c){
+  const key=c.map(v=>v.toFixed(4)).join();if(looks.has(key))return looks.get(key);
+  const x=tx(c[0]),y=ty(c[1]),[roads,near]=await Promise.all([loaded.get(x+'/'+y)?.near||read(x,y).then(l=>l.near),
+    fetch('https://photon.komoot.io/reverse?lon='+c[0].toFixed(5)+'&lat='+c[1].toFixed(5)+'&radius=5&limit=1',{signal:AbortSignal.timeout?.(9000)}).then(r=>{if(!r.ok)throw Error('where '+r.status);return r.json();})]);
+  const land=near.features?.[0]?.properties.countrycode,least=DRIVEN.has(land)?3:MAIN.has(land)?5:99;
+  const mx=111320*Math.cos(A(c[1])),my=111320;let best=null;
+  for(const q of roads)if(q.k>=least&&q.k<8)for(let i=0;i+3<q.p.length;i+=2){
+    const ax=(q.p[i]-c[0])*mx,ay=(q.p[i+1]-c[1])*my,dx=(q.p[i+2]-c[0])*mx-ax,dy=(q.p[i+3]-c[1])*my-ay,t=Math.max(0,Math.min(1,-(ax*dx+ay*dy)/(dx*dx+dy*dy||1))),d=Math.hypot(ax+dx*t,ay+dy*t);
+    if(!best||d<best.d)best={d,c:[c[0]+(ax+dx*t)/mx,c[1]+(ay+dy*t)/my],along:Math.atan2(dx,dy)};
+  }
+  const found=best&&best.d<(least>3?320:160)?best:null;if(looks.size>60)looks.clear();looks.set(key,found);return found;
 }
+let looking=false;
+async function streetView(c=MapSearch.target(),heading=st.heading){
+  if(looking)return;looking=true;const agl=st.h-(Number.isFinite(ground)?ground:0);
+  try{
+    if(greatCircle(c,[st.lon,st.lat]).km<5&&agl>6000){say('انزل أوطى شوي لنعرف أي شارع بدّك.');return;}
+    say('عم نشوف إذا الشارع مصوّر…');
+    const s=await findStreet(c);
+    if(!s){say('ما في تجوّل افتراضي مؤكّد هون. جرّب فوق شارع رئيسي بمدينة.');return;}
+    // Look along the street, whichever way is closer to the way the player faces.
+    const way=Math.cos(s.along-heading)<0?s.along+Math.PI:s.along,turn=Math.round((way*180/Math.PI%360+360)%360);
+    const url='https://www.google.com/maps/@?api=1&map_action=pano&viewpoint='+s.c[1].toFixed(6)+','+s.c[0].toFixed(6)+'&heading='+turn+'&pitch=0&fov=80',page=open(url,'_blank');
+    if(page){page.opener=null;say('');}
+    else say('الشارع جاهز',url);   // the browser held the new tab back: one more press opens it
+  }catch(_){say('ما قدرنا نفحص الشارع. تأكّد من الاتصال وجرّب كمان مرة.');}
+  finally{looking=false;}
+}
+const note=navBox();note.arrow.textContent='👁';note.x.title='سكّر';note.x.onclick=()=>say('');
+const go=document.createElement('a');go.target='_blank';go.rel='noopener';go.textContent='افتحه';go.hidden=true;go.style.cssText='color:var(--sand);font-weight:700';go.onclick=()=>say('');note.text.after(go);
+let noteEnd=0;
+function say(text,url){note.box.hidden=!text;note.text.textContent=text;go.hidden=!url;if(url)go.href=url;const mine=++noteEnd;if(text)visibleTimeout(()=>{if(mine===noteEnd)note.box.hidden=true;},url?15000:6000);}
 const streetButton=document.createElement('button');streetButton.dataset.part='t-street';streetButton.textContent='الشارع الحقيقي';
 streetButton.title='افتح Google Street View للمكان اللي قدّامك — Y';streetButton.onclick=()=>streetView();
 document.getElementById('tools').append(streetButton);
@@ -133,7 +167,7 @@ function view(){
   const h=Math.max(tall,wide/Math.min(1.9,innerWidth/innerHeight))/2/Math.tan(fov/2)*1.35;
   flyTo({lon:c[0],lat:c[1],h:Math.min(2900000,tourHeight(...c)-450+Math.max(450,h)),heading:0,look:-1.55});
 }
-window.Roads={streetView,showForm,clear,get drawn(){return drawn;},get names(){return shown.size;}};
+window.Roads={raw,streetView,findStreet,showForm,clear,get drawn(){return drawn;},get names(){return shown.size;}};
 
 // --- street names ---------------------------------------------------------------------
 const Z=14,LOW=1700,loaded=new Map(),shown=new Map();let lib=null,url=null,busy=false,wait=0;
@@ -145,13 +179,26 @@ function nameOf(p){
   return p['name:ar']||(inArabic.test(own)?own:'')||p['name:latin']||p['name_int']||own;
 }
 const arabLand=()=>st.lon>-18&&st.lon<61&&st.lat>11&&st.lat<38;
-async function read(x,y){
+// One map tile as it comes, kept for the names, the lamps, the city lights and the bombed ground.
+const raws=new Map();
+function raw(x,y,z=Z){
+  const key=z+'/'+x+'/'+y;let p=raws.get(key);
+  if(p){raws.delete(key);raws.set(key,p);return p;}
+  p=fetchRaw(x,y,z);raws.set(key,p);p.catch(()=>raws.delete(key));
+  if(raws.size>(coarse?10:40))raws.delete(raws.keys().next().value);
+  return p;
+}
+async function fetchRaw(x,y,z){
   lib||=await Promise.all([import('https://cdn.jsdelivr.net/npm/@mapbox/vector-tile@2.0.3/+esm'),import('https://cdn.jsdelivr.net/npm/pbf@4.0.1/+esm')]);
   url||=(await (await fetch('https://tiles.openfreemap.org/planet')).json()).tiles[0];
-  const reply=await fetch(url.replace('{z}',Z).replace('{x}',x).replace('{y}',y),{signal:AbortSignal.timeout?.(15000)});
+  const reply=await fetch(url.replace('{z}',z).replace('{x}',x).replace('{y}',y),{signal:AbortSignal.timeout?.(15000)});
   if(!reply.ok)throw Error('streets '+reply.status);
-  const layer=new lib[0].VectorTile(new (lib[1].default||lib[1].Pbf)(new Uint8Array(await reply.arrayBuffer()))).layers.transportation_name,out=[];
-  if(!layer)return out;
+  return new lib[0].VectorTile(new (lib[1].default||lib[1].Pbf)(new Uint8Array(await reply.arrayBuffer()))).layers;
+}
+async function read(x,y){
+  const all=await raw(x,y),layer=all.transportation_name,out=[];
+  out.lines=streetLines(all.transportation,x,y,coarse?5:3);out.near=streetLines(all.transportation,x,y,3,true);
+  if(!layer){out.lines||=[];out.near||=[];return out;}
   const size=layer.extent,m=40075016*Math.cos(A(latOf(y+.5)))/cols/size,by=new Map();
   for(let i=0;i<layer.length;i++){
     const f=layer.feature(i),q=f.properties,name=nameOf(q).trim();if(f.type!==2||!name||!(q.class in RANK)||q.class==='track')continue;
@@ -168,14 +215,46 @@ async function read(x,y){
       }
     }
   }
-  return out.sort((a,b)=>b.rank-a.rank||b.len-a.len).slice(0,coarse?200:450);
+  const best=out.sort((a,b)=>b.rank-a.rank||b.len-a.len).slice(0,coarse?200:450);best.lines=out.lines;best.near=out.near;return best;
 }
-function drop(key){const r=loaded.get(key);if(!r)return;for(const L of r.labels||[]){removePlaceLabel(L);STREET_LABELS.delete(L);shown.delete(L);}loaded.delete(key);}
+// Lamps along the streets, for the night (sky.js lets their colour shine through the dark).
+function streetLines(layer,x,y,least,every){
+  const list=[];if(!layer||lowMemory&&!every)return list;const size=layer.extent;
+  for(let i=0;i<layer.length;i++){
+    const f=layer.feature(i),k=RANK[f.properties.class];if(f.type!==2||!(k>=least)||f.properties.brunnel==='tunnel')continue;
+    for(const line of f.loadGeometry()){const p=[];let a=null;for(const q of line){if(q.x<0||q.y<0||q.x>size||q.y>size)continue;if(a&&Math.hypot(q.x-a.x,q.y-a.y)<size/900)continue;a=q;p.push(lonOf(x+q.x/size),latOf(y+q.y/size));}if(p.length>3)list.push({p,k});}
+  }
+  return list.sort((a,b)=>b.k-a.k).slice(0,every?4000:coarse?160:900);
+}
+function light(r){
+  if(r.lamps||!r.lines?.length)return;
+  const make=(list,width,glow)=>list.length&&scene.groundPrimitives.add(new Cesium.GroundPolylinePrimitive({classificationType:Cesium.ClassificationType.CESIUM_3D_TILE,asynchronous:true,allowPicking:false,
+    geometryInstances:list.map(l=>new Cesium.GeometryInstance({geometry:new Cesium.GroundPolylineGeometry({positions:Cesium.Cartesian3.fromDegreesArray(l.p),width})})),
+    appearance:new Cesium.PolylineMaterialAppearance({material:Cesium.Material.fromType('PolylineGlow',{glowPower:glow,taperPower:1,color:new Cesium.Color(1,.70,.30,1)})})}));
+  r.lamps=[make(r.lines.filter(l=>l.k>4),9,.30),make(r.lines.filter(l=>l.k<=4),5,.28)].filter(Boolean);
+}
+function unlight(r){for(const p of r.lamps||[])scene.groundPrimitives.remove(p);r.lamps=null;}
+function drop(key){const r=loaded.get(key);if(!r)return;unlight(r);for(const L of r.labels||[]){removePlaceLabel(L);STREET_LABELS.delete(L);shown.delete(L);}loaded.delete(key);}
+// The city first, its street names after it (owner, 25 Dec). They used to share the line with the
+// buildings and won. After every jump the names wait until the map has little left to fetch.
+let calm=0,since=0,from=null;
+function settled(){
+  const now=performance.now();
+  if(!from||greatCircle(from,[st.lon,st.lat]).km>4){calm=0;since=now;}
+  from=[st.lon,st.lat];
+  if(calm>=3)return true;
+  const s=tiles?._statistics,left=s?s.numberOfPendingRequests+s.numberOfTilesProcessing:0;
+  calm=tiles&&(tiles.tilesLoaded||left<8)&&tiles._selectedTiles?.length?calm+1:0;
+  return calm>=3||now-since>14000;
+}
 async function names(){
-  if(document.hidden)return;
-  const agl=st.h-(Number.isFinite(ground)?ground:0),on=prefs.streetNames&&!prefs.hideAll&&agl<LOW&&tiles;
-  if(!on){if(agl>LOW*3||!prefs.streetNames)for(const k of [...loaded.keys()])drop(k);return;}
-  if(busy||flight||performance.now()<wait||Math.hypot(vel.f,vel.s)>260)return;
+  if(document.hidden)return;const quiet=!flight&&settled();
+  const agl=st.h-(Number.isFinite(ground)?ground:0),night=false,on=(prefs.streetNames&&!prefs.hideAll||night)&&agl<LOW&&tiles;
+  // One tile of lamps at a time: building them is the costly part.
+  if(!night)for(const r of loaded.values())unlight(r);
+  else if(agl<LOW*2&&!flight){for(const r of loaded.values())if(!r.lamps&&r.lines?.length&&![...loaded.values()].some(o=>o.lamps?.some(p=>!p.ready))){light(r);break;}}
+  if(!on){if(agl>LOW*3||!prefs.streetNames&&!night)for(const k of [...loaded.keys()])drop(k);return;}
+  if(busy||!quiet||performance.now()<wait||Math.hypot(vel.f,vel.s)>260)return;
   const c=MapSearch.target(),want=[];
   for(const p of [c,[st.lon,st.lat]])for(const [i,j] of [[0,0],[.35,0],[-.35,0],[0,.35],[0,-.35]]){const x=Math.floor((p[0]+180)/360*cols+i),y=Math.floor((1-Math.asinh(Math.tan(A(p[1])))/Math.PI)/2*cols+j),k=x+'/'+y;if(!want.includes(k))want.push(k);}
   for(const k of [...loaded.keys()]){const [x,y]=k.split('/').map(Number);if(Math.max(Math.abs(x-tx(c[0])),Math.abs(y-ty(c[1])))>2)drop(k);}
@@ -183,7 +262,8 @@ async function names(){
   busy=true;loaded.set(next,{});
   try{
     const list=await read(...next.split('/').map(Number)),r=loaded.get(next);
-    if(r&&prefs.streetNames){const g=Number.isFinite(ground)?ground:0;
+    if(r){r.lines=list.lines;r.near=list.near;}
+    if(r){const g=Number.isFinite(ground)?ground:0;
       r.labels=list.map(s=>addPlaceLabel({p:{kind:'street',prominence:s.rank*1e4+Math.min(9999,s.len)},text:s.name,className:'plabel street'+(s.rank>5?' main':''),near:0,max:s.rank>6?3200:s.rank>4?2300:s.rank>2?1300:600,lon:s.lon,lat:s.lat,pos:Cesium.Cartesian3.fromDegrees(s.lon,s.lat,g+3)}));
       for(const L of r.labels){STREET_LABELS.add(L);shown.set(L,1);}}
   }catch(error){window.Roads.trouble=String(error?.message||error);loaded.delete(next);wait=performance.now()+5000;}

@@ -1,6 +1,6 @@
 // UI state is bounded; map redraws and the single shadow update run at most 5 Hz.
 const motionPreference = matchMedia("(prefers-reduced-motion: reduce)");
-const prefs = { invertMouseY: false, labelSize: "normal", reduceMotion: motionPreference.matches, sensitivity: 1, speed: 1, cityNames: true, officialNames: true, transportNames: true, streetNames: true, tint: true, helpSeen: false, nightMode: false, mapScale: false, mapRotate: false, cameraDistance: 1 };
+const prefs = { invertMouseY: false, labelSize: "normal", reduceMotion: motionPreference.matches, sensitivity: 1, speed: 1, cityNames: true, officialNames: true, transportNames: true, streetNames: false, tint: true, helpSeen: false, nightMode: false, mapScale: false, mapRotate: false, cameraDistance: 1 };
 try {
   const saved = JSON.parse(localStorage.getItem('drone-prefs') || '{}');
   if (['small','normal','large'].includes(saved.labelSize)) prefs.labelSize = saved.labelSize;
@@ -9,6 +9,8 @@ try {
   }
   for (const [k,min,max] of [['sensitivity',.3,3],['speed',.5,3],['cameraDistance',.25,4]]) if (Number.isFinite(saved[k])) prefs[k] = Math.max(min,Math.min(max,saved[k]));
 } catch (_) {}
+// Street names start off for everyone (owner, 25 Dec), also where an older version had saved them on.
+try { if (localStorage.getItem('drone-street-names') !== '2') { prefs.streetNames = false; const old = JSON.parse(localStorage.getItem('drone-prefs') || '{}'); old.streetNames = false; localStorage.setItem('drone-prefs',JSON.stringify(old)); localStorage.setItem('drone-street-names','2'); } } catch (_) {}
 const coarse = matchMedia('(pointer: coarse)').matches;
 const touch = { f:0, s:0, u:0 };
 const startPoint = {...st};
@@ -165,7 +167,7 @@ function sampleGroundHeight(now){
     groundSampleTime=now;
     // Cesium's own height query opens every tile near the ray: 10-48 ms, five times a
     // second, over a city. The attack ray checks the tile boxes first (about 1 ms).
-    const g=tiles && (typeof AttackWorld!=='undefined'&&tiles._selectedTiles ? AttackWorld.height({lon:st.lon,lat:st.lat,h:8000}) :
+    const g=tiles && (typeof AttackWorld!=='undefined'&&tiles._selectedTiles ? AttackWorld.solid({lon:st.lon,lat:st.lat,h:8000}) :
       tiles.getHeight(Cesium.Cartographic.fromDegrees(st.lon,st.lat,0,shadowScratch.ground),scene));
     groundSampleValue=Number.isFinite(g)&&g>-450&&g<9000?g:null;
     // An unfinished parent tile can briefly report a surface several kilometres
@@ -332,7 +334,7 @@ if (coarse) {
   view.addEventListener('pointerdown',e=>{if(lookId!==null||e.pointerType==='mouse'||photoMode||panelOpen()||flight)return;lookId=e.pointerId;lx=e.clientX;ly=e.clientY;try{view.setPointerCapture(lookId);}catch(_){}});
   view.addEventListener('pointermove',e=>{
    if(e.pointerId!==lookId)return;
-   if(!flight&&!panelOpen()){st.heading+=(e.clientX-lx)*.006*prefs.sensitivity;st.look=Math.max(-1.55,Math.min(-.05,st.look-(e.clientY-ly)*.004*prefs.sensitivity));aim.heading=st.heading;aim.look=st.look;}
+   if(!flight&&!panelOpen()){st.heading+=(e.clientX-lx)*.006*prefs.sensitivity;st.look=Math.max(LOOK_DOWN,Math.min(LOOK_UP,st.look-(e.clientY-ly)*.006*prefs.sensitivity));aim.heading=st.heading;aim.look=st.look;}
    lx=e.clientX;ly=e.clientY;
   });
   for(const event of ['pointerup','pointercancel','lostpointercapture'])view.addEventListener(event,e=>{if(e.pointerId===lookId)lookId=null;});

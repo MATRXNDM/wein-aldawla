@@ -264,7 +264,7 @@ function sightActions(p,box){
   const saved=savePins();save.disabled=true;save.textContent=saved?'محفوظ ✓':'لهالجلسة بس';
   if(!saved)info.textContent='التخزين مسكّر بالمتصفّح. المكان رح يضلّ بس لهالجلسة.';
  });save.disabled=isSaved;
- actions.append(action('شو حواليه؟',()=>fromPlace(p)),action('🧭 الطريق لهون',()=>Roads.showForm(p)),action('👁 الشارع الحقيقي',()=>Roads.streetView(p.c,0)),save);
+ actions.append(action('شو حواليه؟',()=>fromPlace(p)),action('🧭 الطريق لهون',()=>Roads.showForm(p)),action('👁 الشارع الحقيقي',()=>{closePanels();Roads.streetView(p.c,0);}),save);
  if(p.id){
   const more=action('نبذة',async()=>{
    more.disabled=true;more.textContent='لحظة…';

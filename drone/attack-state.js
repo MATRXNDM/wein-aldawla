@@ -25,7 +25,7 @@ const AttackRules = (() => {
   // What a site looks like. A hole is open storeys, a bowl is torn ground, a ruin
   // is everything above its level brought down, a burn is a facade on fire, and a nuke
   // is the whole district round one point.
-  const HOLE=0,BOWL=1,RUIN=2,GONE=3,BURN=4,NUKE=5;
+  const HOLE=0,BOWL=1,RUIN=2,GONE=3,BURN=4,NUKE=5,PIT=6;   // PIT: the crater of a bomb; every bomb on the same spot digs it deeper
   // Radius of near-total destruction, about that of the Hiroshima bomb. Damage thins out to 1.6 of it.
   const NUKE_RADIUS=1500;
   // Metres already fallen. Slower than free fall: storeys crush the ones below.
@@ -132,10 +132,15 @@ const AttackRules = (() => {
       let s;
       if(bomb) {
         const old=nearby(p,NUKE_RADIUS).find(t=>t.type===NUKE&&flat(t)<t.r*.45);
+        // Within the blast of an earlier bomb the district is already gone, but the ground is not spared.
+        const pit=around.filter(t=>t.type===PIT&&flat(t)<95).sort((a,b)=>flat(a)-flat(b))[0];
+        if(pit){pit.hits++;pit.last=now;mark(pit);}
+        else{const t=add(PIT,p,base,115,20);t.hits=1;mark(t);}
+        for(const o of around)if(o.type!==NUKE&&o.type!==PIT&&flat(o)<130){o.type=GONE;mark(o);}
         if(old)s=old;
         else{
           s=add(NUKE,p,base,NUKE_RADIUS,20);s.fall=now;s.seed=(s.index*2.399)%6.28+.4;
-          for(const o of nearby(p,NUKE_RADIUS))if(o.type!==NUKE&&o.type!==GONE&&flat(o)<NUKE_RADIUS*1.1){o.type=GONE;mark(o);}
+          for(const o of nearby(p,NUKE_RADIUS))if(o.type!==NUKE&&o.type!==PIT&&o.type!==GONE&&flat(o)<NUKE_RADIUS*1.1){o.type=GONE;mark(o);}
         }
       } else if(ruin) {
         s=ruin;
@@ -149,8 +154,8 @@ const AttackRules = (() => {
       } else {
         const type=fire?BURN:high?HOLE:BOWL;
         s=around.filter(t=>t.type===type&&gap(t)<Math.max(fire?10:6,t.r*(fire?.85:.62))).sort((a,b)=>gap(a)-gap(b))[0];
-        if(s)grow(s,fire?3.1+2.6*power:high?4.4:6,fire?(high?30:42):high?16:21);
-        else s=add(type,p,p.h,fire?7+5*power:high?10.5:9,fire?0:3);
+        if(s)grow(s,fire?3.1+2.6*power:high?4.4:p.razed?9:6,fire?(high?30:42):high?16:p.razed?44:21);
+        else s=add(type,p,p.h,fire?7+5*power:high?10.5:p.razed?13:9,fire?0:3);
         if(high) {
           // Holes weaken a building; a long burn does too, more slowly.
           let worn=1;
@@ -158,8 +163,10 @@ const AttackRules = (() => {
             worn+=t.hits*(t.type===HOLE?1:.42);
           if(worn>=6) {
             around.push(s);
-            const at=offset(p,dir.x*19,dir.y*19),level=Math.max(base,p.h-5);
-            const hits=s.hits;s=collapse(at,level<base+12?base:level,36,0,fire?500:260);s.hits=hits;
+            const level=Math.max(base,p.h-5),floor=level<base+12?base:level;
+            // The whole building above the wound, when the map can tell its outline.
+            const body=p.extent?.(floor),at=body||offset(p,dir.x*19,dir.y*19);
+            const hits=s.hits;s=collapse(at,floor,body?Math.max(30,Math.min(82,body.r*1.18+4)):36,0,fire?500:260);s.hits=hits;
           }
         }
       }
@@ -170,6 +177,11 @@ const AttackRules = (() => {
       mark(s);
       return s;
     }
+    // The city is whole again, the totals stay.
+    function mend(){
+      try{for(let i=0;i<Math.ceil(sites.length/pageSize);i++)storage.removeItem(prefix+'.'+i);}catch(_){warn();}
+      sites.length=0;bins.clear();dirty.clear();changed=true;revision++;save();
+    }
     function reset() {
       try {
         for(let i=0;i<Math.ceil(sites.length/pageSize);i++)storage.removeItem(prefix+'.'+i);
@@ -177,7 +189,7 @@ const AttackRules = (() => {
       } catch(_){warn();}
       sites.length=0; bins.clear();dirty.clear();Object.assign(stats,fresh());changed=false;revision++;
     }
-    return {stats,sites,nearby,strike,save,reset,wound(){stats.wounds++;changed=true;revision++;},
+    return {stats,sites,nearby,strike,save,reset,mend,wound(){stats.wounds++;changed=true;revision++;},
       get revision(){return revision;}};
   }
   function sortie(id,record) {
@@ -203,5 +215,5 @@ const AttackRules = (() => {
     }
     return {hit,step,base,touch(){idle=0;},get seconds(){return time;},get heat(){return heat;},get level(){return level;},id};
   }
-  return {archive,sortie,armed,quiet,levels,threshold,strength,fireColor,feedback,distance,offset,fallen,settled,falls,cadence,chase,HOLE,BOWL,RUIN,GONE,BURN,NUKE,NUKE_RADIUS};
+  return {archive,sortie,armed,quiet,levels,threshold,strength,fireColor,feedback,distance,offset,fallen,settled,falls,cadence,chase,HOLE,BOWL,RUIN,GONE,BURN,NUKE,PIT,NUKE_RADIUS};
 })();

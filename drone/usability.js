@@ -116,8 +116,11 @@ function updateCamera(pos, agl, dt) {
     (cameraMode === 1 ? Math.max(800,base*3) : base)*prefs.cameraDistance)));
   const targetPitch = frame || overview || sight&&mapFrameTarget.above || !sight&&cameraMode === 1 ? -Math.PI/2 : st.look;
   cameraRange = cameraRange === null ? targetRange : ease(cameraRange,targetRange,6,dt);
-  cameraPitch = ease(cameraPitch,targetPitch,6,dt);
+  // The mouse turns the view at once; up and down must not trail behind it.
+  cameraPitch = ease(cameraPitch,targetPitch,flight||frame||overview||sight||cameraMode===1?6:26,dt);
   if (drone) drone.show = !frame && !sight && (overview || cameraMode !== 2) && !OPT.has('nodrone');
+  // Above 100 km the craft gets a little smaller: it must not cover the city below (owner, 25 Dec).
+  if (drone && typeof flightRig !== "undefined" && !flightRig) drone.minimumPixelSize = Math.max(44,Math.round(flyerBasePx*flyerUserSize*Math.max(.55,1-.15*Math.log2(Math.max(1,agl/100000)))));
   scratch.camera.heading = st.heading; scratch.camera.pitch = cameraPitch; scratch.camera.range = cameraRange;
   if (!overview && (sight || cameraMode === 2) && cameraRange < .05) {
     scratch.view.destination=pos;scratch.view.orientation.heading=st.heading;scratch.view.orientation.pitch=cameraPitch;

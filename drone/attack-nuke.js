@@ -3,7 +3,7 @@
 const AttackNuke=(()=>{
   const C=Cesium,V=C.Cartesian3,M=C.Matrix4;
   const touch=typeof matchMedia==='function'&&matchMedia('(pointer: coarse)').matches;
-  const N=32,SPAN=1.7,RANGE=1600,SHOWN=touch?3:6,CRATER=115;
+  const N=64,SPAN=1.7,RANGE=1600,SHOWN=touch?12:48,CRATER=115;
   const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),smooth=(a,b,x)=>{const t=clamp((x-a)/(b-a));return t*t*(3-2*t);},mix=(a,b,t)=>a+(b-a)*t;
   // Metres the blast has reached. The far edge of the damage takes about seven seconds.
   const front=age=>age<=0?0:age>60?1e6:390*age**.95;
@@ -15,7 +15,9 @@ const AttackNuke=(()=>{
   function field(site){
     let f=fields.get(site);
     if(f)return f;
-    if(fields.size>6)fields.delete(fields.keys().next().value);
+    // Room for every bomb on show. With less, they pushed each other out on every frame, no ground
+    // was ever measured to the end, and from the eighth bomb on all the damage vanished (25 Dec).
+    if(fields.size>SHOWN+24)fields.delete(fields.keys().next().value);
     const order=Array.from({length:N*N},(_,i)=>i).sort((a,b)=>ring(a)-ring(b));
     f={site,raw:new Float32Array(N*N).fill(NaN),level:new Float32Array(N*N),coarse:new Float32Array(N*N).fill(1e9),order,next:0,version:0,shaped:0,reach:0,again:0};
     fields.set(site,f);
@@ -43,9 +45,9 @@ const AttackNuke=(()=>{
     }
     const over=f.next>=f.order.length;
     if(found)f.fresh=true;
-    if(f.fresh&&(over||f.next-f.shaped>=60)){f.shaped=f.next;f.fresh=false;shape(f);}
+    if(f.fresh&&(over||f.next-f.shaped>=(f.shaped<200?100:700))){f.shaped=f.next;f.fresh=false;shape(f);}
     if(f.full||over)f.reach=1e6;
-    else if(f.shaped>=60)f.reach=Math.max(f.reach,(ring(f.order[f.shaped-1])-2)*step);
+    else if(f.shaped>=100)f.reach=Math.max(f.reach,(ring(f.order[f.shaped-1])-2)*step);
   }
   // Survey while the bomb is still falling, then hand the result to the saved site.
   function adopt(from,site){
@@ -62,7 +64,7 @@ const AttackNuke=(()=>{
       const out=new Float32Array(N*N);
       for(let y=0;y<N;y++)for(let x=0;x<N;x++){
         let best=NaN;
-        for(let j=Math.max(0,y-1);j<=Math.min(N-1,y+1);j++)for(let i=Math.max(0,x-1);i<=Math.min(N-1,x+1);i++){
+        for(let j=Math.max(0,y-2);j<=Math.min(N-1,y+2);j++)for(let i=Math.max(0,x-2);i<=Math.min(N-1,x+2);i++){
           const v=from[j*N+i];if(!Number.isNaN(v)&&!(best<=v&&pick<0)&&!(best>=v&&pick>0))best=v;
         }
         out[y*N+x]=best;
@@ -73,8 +75,9 @@ const AttackNuke=(()=>{
     const lows=[...a].filter(h=>!Number.isNaN(h)).sort((p,q)=>p-q),floor=(lows[lows.length*.12|0]??0)-170;
     for(let i=0;i<a.length;i++)if(a[i]<floor)a[i]=NaN;
     const open=pass(pass(a,-1),1);
-    for(let i=0;i<open.length;i++)f.level[i]=Number.isNaN(open[i])?0:Number.isNaN(a[i])?open[i]:Math.min(open[i],a[i]);
-    f.version++;
+    let moved=f.version?0:9;
+    for(let i=0;i<open.length;i++){const v=Number.isNaN(open[i])?0:Number.isNaN(a[i])?open[i]:Math.min(open[i],a[i]);moved=Math.max(moved,Math.abs(v-f.level[i]));f.level[i]=v;}
+    if(moved>.5)f.version++;   // the late, repeated questions rarely change anything
   }
   function level(f,x,y){
     const k=(N-1)/2/(SPAN*f.site.r),g=(N-1)/2;
@@ -83,7 +86,7 @@ const AttackNuke=(()=>{
   }
   // The same squeeze the vertex shader applies, for the ground check, shots and walking.
   function settle(f,x,y,h,reach){
-    const s=f.site,r=Math.hypot(x,y),k=r/s.r,arrive=smooth(0,160,reach-r);
+    const s=f.site,r=Math.hypot(x,y),k=r/s.r,arrive=smooth(0,520,reach-r);
     if(k>1.6||!arrive)return h;
     const g=level(f,x,y),a=h-g;
     return h+(squash(x,y,k,a,r,s.seed)-a)*arrive;
@@ -113,6 +116,7 @@ const AttackNuke=(()=>{
   const age=(site,now)=>(now-site.fall)/1000;
   // Height of what is left at p, given the height of the untouched map there.
   function standing(sites,p,h,now){
+    const dug=typeof AttackGround==='undefined'?null:AttackGround.height(p,now);if(dug!==null)return dug;
     for(const s of sites){
       const q=local(s,p);if(Math.hypot(q.x,q.y)>s.r*1.6||!s.r)continue;
       h=s.h+settle(field(s),q.x,q.y,h-s.h,reach(s,now));
@@ -121,6 +125,7 @@ const AttackNuke=(()=>{
   }
   // Height of the wreckage at p, for a shot through a city that is no longer there.
   function rough(sites,p,now){
+    const dug=typeof AttackGround==='undefined'?null:AttackGround.height(p,now);if(dug!==null)return dug;
     for(const s of sites){
       const q=local(s,p),r=Math.hypot(q.x,q.y);
       if(r>s.r*1.45||reach(s,now)<r+80)continue;
@@ -221,20 +226,25 @@ const AttackNuke=(()=>{
   }
   const clouds=[];
   function burst(site,basis,sun){
-    if(clouds.length>=2)clouds.shift();
+    if(clouds.length>=(touch?2:5))clouds.shift();
     const f=field(site);
     clouds.push({site,basis,age:0,seed:site.seed,sun,ground:(x,y)=>level(f,x,y)});
   }
   function draw(dt,eye,sprite){
     if(!clouds.length)return;
     puffs.length=used=0;
-    for(let i=clouds.length-1;i>=0;i--){const c=clouds[i];c.age+=dt;if(c.age>LIFE)clouds.splice(i,1);else shape3d(c,c.sun);}
+    for(let i=clouds.length-1;i>=0;i--){const c=clouds[i];c.age+=dt;if(c.age>LIFE)clouds.splice(i,1);else{
+      const from=puffs.length;shape3d(c,c.sun);
+      // Several clouds share one budget: the older ones are drawn with fewer, larger puffs.
+      const rank=clouds.length-1-i;if(rank){const step=Math.min(4,rank+1);let to=from;for(let k=from;k<puffs.length;k++)if((k-from)%step===0){const q=puffs[k];q.size*=1+.22*(step-1);puffs[to++]=q;}puffs.length=to;}
+    }}
     for(const q of puffs)q.d=V.distance(q.p,eye);
     puffs.sort((a,b)=>b.d-a.d);
     for(const q of puffs){
       // A puff the camera is inside would only paint the whole screen.
-      const near=smooth(.35,1.1,q.d/q.size);
-      sprite(q.p,q.size,q.c,q.a*(q.kind==='cloud'?.12+.88*near:near),q.aspect,q.kind==='glow'?'glow':q.kind==='fire'?'blaze':'cloud',q.angle);
+      // Hovering right over the blast must not end in a blank screen: what is close thins out.
+      const near=smooth(.35,1.1,q.d/q.size)*(q.kind==='cloud'||q.kind==='fire'?.10+.90*smooth(700,2100,q.d):1);
+      sprite(q.p,q.size,q.c,q.a*near,q.aspect,q.kind==='glow'?'glow':q.kind==='fire'?'blaze':'cloud',q.angle);
     }
   }
   function clear(){clouds.length=0;fields.clear();packed='';}

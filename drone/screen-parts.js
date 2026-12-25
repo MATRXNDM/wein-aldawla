@@ -64,13 +64,14 @@ const SCREEN_PARTS=[
  ['compass','#compass','البوصلة','boxes'],
  ['minimap','#minimap','الخريطة الصغيرة','boxes'],
  ['hud','#hud','الارتفاع والسرعة والموقع','boxes'],
+ ['sky','#sky-chip','الطقس والوقت','boxes'],
  ['altimeter','#altimeter','شريط الارتفاع','boxes'],
  ['regcard','#reg-card','بطاقة المحافظة','boxes'],
  ['legend','.legend-toggle','شرح الرموز','boxes'],
  ['visits','#visits','زياراتك','boxes'],
  ['credits','#credits','المصادر','boxes'],
 ];
-const touchStart={'t-full':1,'t-search':1,'t-flyer':1,'t-tour':1,'t-pins':1,'t-street':1,mapkey:1};
+const touchStart={'t-full':1,'t-search':1,'t-flyer':1,'t-tour':1,'t-pins':1,'t-street':1,mapkey:1,sky:1};
 const SCREEN_DEFAULTS={phone:touchStart,tablet:touchStart,desktop:Object.fromEntries(SCREEN_PARTS.map(([k])=>[k,1]))};
 const SCREEN_KEY='drone-screen4-'+DEVICE;   // bumped when the starting set changes (4: 11 Dec, with the full-screen button)
 const screenParts=(()=>{
@@ -160,8 +161,12 @@ setTimeout(placeDock,1500);
   const row=document.createElement('label'),input=document.createElement('input');
   input.type='checkbox';input.id='flat-buildings';input.checked=!!prefs.osmBuildings;input.oninput=()=>window.osmBuildings?.set(input.checked);
   row.append(input,' مباني 3D بالأماكن المسطّحة');mapBox.append(row);
+  for(const [k,text] of [['timeOn',' ليل ونهار حسب وقت المكان'],['airOn',' الطقس الحالي (غيوم ومطر وثلج)']])if(window.Sky){
+   const l=document.createElement('label'),i=document.createElement('input');i.type='checkbox';i.dataset.sky=k;i.checked=Sky.mode[k];i.oninput=()=>Sky.turn(k,i.checked);l.append(i,text);mapBox.append(l);
+  }
  }
- for(const id of ['countryLayer','governorateLayer','citiesLayer','tint','cityNames','officialNames','officialGlow','transportNames','streetNames','labelSize','nightMode'])if(rowOf(id))mapBox.append(rowOf(id));
+ for(const id of ['countryLayer','governorateLayer','citiesLayer','tint','cityNames','officialNames','officialGlow','transportNames','streetNames','labelSize'])if(rowOf(id))mapBox.append(rowOf(id));
+ if(rowOf('nightMode'))rowOf('nightMode').hidden=true;   // sky.js has day, night and the real hour
  const loadNote=[...panel.children].find(el=>el.tagName==='P'&&/بس الدول اللي عليها صح/.test(el.textContent));if(loadNote)mapBox.append(loadNote);
  // 3. small map
  const miniBox=section('الخريطة الصغيرة','بلا دولة مختارة بتفرجيك العالم حواليك ووين إنت.');

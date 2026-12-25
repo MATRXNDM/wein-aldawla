@@ -5,7 +5,9 @@
 const AttackDamage=(()=>{
   const C=Cesium,V=C.Cartesian3,V4=C.Cartesian4,M=C.Matrix4;
   const coarse=typeof matchMedia==='function'&&matchMedia('(pointer: coarse)').matches;
-  const max=coarse?14:36,maxNukes=coarse?3:6;
+  // How many marks one map tile can carry, how many bombs have a ground map (attack-nuke.js: SHOWN),
+  // and how many marks are drawn in all. Each tile gets only its own marks, just before it is drawn.
+  const max=coarse?14:36,maxNukes=coarse?5:14,slots=coarse?12:48,total=coarse?150:600;
   const HOLE=0,BOWL=1,RUIN=2,GONE=3,BURN=4,NUKE=5;
   // Broad mounds shared by the shader, the aim ray and the fires on top of them.
   // Distances are metres from the centre of the ruin, relative to its cut level.
@@ -22,8 +24,8 @@ float dmgRubble(vec2 p,float r,float depth,float seed){
 // Nuclear damage: how high the old mesh still stands above its own street level.
 float nkByte(ivec2 c){vec2 v=texelFetch(u_nkField,c,0).rg;return ((v.r*65280.+v.g*255.)/65535.-.5)*1600.;}
 float nkLevel(vec2 p,float r,float slot){
-  vec2 g=clamp(p/(r*1.7)*15.5+15.5,vec2(0.),vec2(30.999)),i=floor(g),f=g-i;
-  ivec2 o=ivec2(int(i.x)+int(slot)*32,int(i.y));
+  vec2 g=clamp(p/(r*1.7)*31.5+31.5,vec2(0.),vec2(62.999)),i=floor(g),f=g-i;
+  ivec2 o=ivec2(int(i.x)+int(slot)*64,int(i.y));
   return mix(mix(nkByte(o),nkByte(o+ivec2(1,0)),f.x),mix(nkByte(o+ivec2(0,1)),nkByte(o+ivec2(1,1)),f.x),f.y);
 }
 // Plot by plot: most blocks are flat, a few gutted shells stand, and towards the rim
@@ -59,10 +61,13 @@ void vertexMain(VertexInput vsInput,inout czm_modelVertexOutput vsOutput){
     vec4 a=u_nkA[i],b=u_nkB[i];
     vec3 d=p-a.xyz;
     vec2 q=vec2(dot(d,u_dmgEast),dot(d,u_dmgNorth));
-    float r=length(q),k=r/a.w,come=smoothstep(0.,160.,b.z-r);
+    float r=length(q),k=r/a.w,come=smoothstep(0.,520.,b.z-r);
     if(k>1.6||come<=0.)continue;
     float over=dot(d,u_dmgUp)-nkLevel(q,a.w,b.w),dz=(nkSquash(q,k,over,r,b.x)-over)*come;
     p+=u_dmgUp*dz;moved+=abs(dz);
+    // Pushed over by the wave before it goes down.
+    float push=max(0.,over+dz-3.)*.55*come*(1.-come)*4.*smoothstep(4.,18.,over);
+    if(r>1.){vec2 o=q/r*push;p+=u_dmgEast*o.x+u_dmgNorth*o.y;}
   }
   for(int i=0;i<${max};i++){
     if(float(i)>=u_dmgCount)break;
@@ -78,9 +83,18 @@ void vertexMain(VertexInput vsInput,inout czm_modelVertexOutput vsOutput){
     float base=dmgRubble(q,a.w,c.x,b.y);
     // A later hit starts from what already stood, never from the intact tower.
     float now=min(h,base+c.y);
-    float to=h>base?max(base,now-c.z):(h>-9.?mix(h,base,min(1.,c.z*.06)*smoothstep(-9.,-2.,h)):h);
+    // The hit side gives way first and drags the rest: it sags, leans over the wound and comes down
+    // in a rush, every bay a little out of step.
+    vec2 dir=vec2(cos(b.w),sin(b.w));float t=sqrt(max(c.z,0.)/3.9),tower=smoothstep(14.,45.,c.y);
+    float lag=.55*(.5-.5*dot(dir,-q)/a.w)+.22*fract(sin(dot(floor(q/7.),vec2(12.99,78.23)))*43758.5);
+    float tl=max(0.,t-lag),drop=c.z>5000.?c.z:(2.1*tl*tl+1.15*tl*tl*tl)*(.92+.16*sin(floor(max(h-base,0.)/3.4)*2.4));
+    float to=h>base?max(base,now-drop):(h>-9.?mix(h,base,min(1.,c.z*.06)*smoothstep(-9.,-2.,h)):h);
     float dz=(to-h)*w;
     p+=u_dmgUp*dz;moved+=abs(dz);
+    if(c.z<5000.&&h>base){
+      float up=max(0.,to-base),lean=.30*smoothstep(.1,2.6,t)*tower,shake=.22*smoothstep(0.,.25,t)*(1.-smoothstep(.8,1.8,t))*sin(t*46.+h*.3);
+      vec2 o=(-dir*up*lean+vec2(shake,-shake)*min(1.,up*.05))*w;p+=u_dmgEast*o.x+u_dmgNorth*o.y;
+    }
     // How far this corner is inside the collapse, and whether it was brought down.
     v_dmgCut=max(v_dmgCut,vec2(w,step(2.,h-base)*step(.01,w)));
   }
@@ -121,6 +135,8 @@ void fragmentMain(FragmentInput fsInput,inout czm_modelMaterial material){
     vec3 q=vec3(dot(d,u_dmgEast),dot(d,u_dmgNorth),dot(d,u_dmgUp));
     float r=length(q.xy),k=r/a.w,come=smoothstep(0.,200.,b.z-r);
     if(k>1.9||come<=0.)continue;
+    // Here the real ground of attack-ground.js takes over. The edge follows whole plots, not a circle.
+    if(fract(b.w)>.1&&r<b.z-500.&&k<.985+.05*sin(q.x*.021+b.x)*sin(q.y*.017-b.x))discard;
     float n=dmgNoise(q*.011+b.x),m=dmgNoise(q*.05),f=dmgNoise(q*.31),ff=dmgNoise(q*1.6);
     float lum=dot(material.diffuse,vec3(.3,.59,.11)),flatness=abs(dot(nrm,u_dmgUp));
     // Streets stay readable under the ash, as in the photographs taken from the air.
@@ -140,7 +156,9 @@ void fragmentMain(FragmentInput fsInput,inout czm_modelMaterial material){
     col=mix(col,vec3(.36,.33,.29)*(.6+.6*f),scorch*come*.42);
     soot=max(soot,scorch*come*smoothstep(.42,.78,m*.6+streak*.4)*.72);
     float bed=smoothstep(.56,.80,dmgNoise(q*.021+b.x*3.))*smoothstep(.52,.82,dmgNoise(q*.12+vec3(0.,0.,-u_dmgTime*.05)))*(.06+.94*smoothstep(.50,.92,ff));
-    glow+=b.y*come*(1.-smoothstep(.9,1.45,k))*bed*vec3(1.05,.27,.03);
+    glow+=b.y*come*(1.-smoothstep(.9,1.45,k))*bed*smoothstep(.62,.80,ff)*vec3(.50,.15,.02);
+    float fires=smoothstep(.60,.72,dmgNoise(q*.0135+b.x*3.))*smoothstep(.30,.62,f)*(.62+.38*sin(u_dmgTime*2.3+m*40.));
+    glow+=b.y*come*(1.-smoothstep(1.05,1.5,k))*fires*vec3(1.05,.40,.07);
     glow+=smoothstep(420.,40.,b.z-r)*come*dead*vec3(.9,.42,.14)*.8;
   }
   for(int i=0;i<${max};i++){
@@ -270,11 +288,11 @@ void fragmentMain(FragmentInput fsInput,inout czm_modelMaterial material){
     return new C.TextureUniform({typedArray:out,width:n,height:n,repeat:true,
       minificationFilter:C.TextureMinificationFilter.LINEAR,magnificationFilter:C.TextureMagnificationFilter.LINEAR});
   }
-  const levels=typedArray=>new C.TextureUniform({typedArray,width:32*maxNukes,height:32,repeat:false,
+  const levels=typedArray=>new C.TextureUniform({typedArray,width:64*slots,height:64,repeat:false,
     minificationFilter:C.TextureMinificationFilter.NEAREST,magnificationFilter:C.TextureMagnificationFilter.NEAREST});
   function create(){
     const T=C.UniformType,arrays={u_dmgA:[a,max],u_dmgB:[b,max],u_dmgC:[c,max],u_nkA:[na,maxNukes],u_nkB:[nb,maxNukes]},uniforms={
-      u_nkCount:{type:T.FLOAT,value:0},u_nkField:{type:T.SAMPLER_2D,value:levels(new Uint8Array(32*maxNukes*32*4).fill(128))},
+      u_nkCount:{type:T.FLOAT,value:0},u_nkField:{type:T.SAMPLER_2D,value:levels(new Uint8Array(64*slots*64*4).fill(128))},
       u_dmgNoise:{type:T.SAMPLER_2D,value:noiseTexture()},
       u_dmgCount:{type:T.FLOAT,value:0},u_dmgTime:{type:T.FLOAT,value:0},
       u_dmgEast:{type:T.VEC3,value:east},u_dmgNorth:{type:T.VEC3,value:north},u_dmgUp:{type:T.VEC3,value:up}};
@@ -283,8 +301,8 @@ void fragmentMain(FragmentInput fsInput,inout czm_modelMaterial material){
     // CustomShader has no array type. The declaration above is a GLSL array, so
     // answer Cesium's lookup by its base name with every entry at once.
     for(const [k,[list,n]] of Object.entries(arrays)){delete s.uniformMap[k+'['+n+']'];s.uniformMap[k]=()=>list;}
-    s.uniformMap.u_nkCount=()=>nukes;
-    s.uniformMap.u_dmgCount=()=>count;s.uniformMap.u_dmgTime=()=>time;
+    s.uniformMap.u_nkCount=()=>nukesHere;
+    s.uniformMap.u_dmgCount=()=>here;s.uniformMap.u_dmgTime=()=>time;
     s.uniformMap.u_dmgEast=()=>east;s.uniformMap.u_dmgNorth=()=>north;s.uniformMap.u_dmgUp=()=>up;
     return s;
   }
@@ -292,30 +310,32 @@ void fragmentMain(FragmentInput fsInput,inout czm_modelMaterial material){
   // made the whole city pay for one hole (a third of the frame at full screen).
   // Cesium copies the tileset's shader into each tile as the tile updates, so
   // hand it over for just that call.
-  let sites=[],signature='',version=0,warm=0;
+  let sites=[],signature=0,version=0,warm=0,all=[],bigs=[],here=0,nukesHere=0;
   const patched=new WeakSet(),verdicts=new WeakMap(),gap=new V();
+  // The marks that reach this tile: indexes into what upload() was given.
   function touches(tile){
+    const marks=[],blasts=[];
     const volume=tile.contentBoundingVolume,ball=volume?.boundingSphere,box=volume?.boundingVolume;
-    if(!ball)return true;
-    for(const s of sites){
+    for(const s of ball?sites:[]){
       V.subtract(ball.center,s.center,gap);
       const ruin=s.kind===RUIN||s.kind===NUKE,reach=s.reach+6;
       let d2=V.dot(gap,gap);
       // A collapse moves everything above it, however tall the tower was.
       if(ruin){const h=V.dot(gap,s.up);if(h<-ball.radius-(s.kind===NUKE?900:60))continue;d2-=h*h;}
       if(d2>(ball.radius+reach)**2)continue;
-      if(ruin||!box?.distanceSquaredTo||box.distanceSquaredTo(s.center)<=reach*reach)return true;
+      if(ruin||!box?.distanceSquaredTo||box.distanceSquaredTo(s.center)<=reach*reach)(s.kind===NUKE?blasts:marks).push({i:s.i,w:Math.sqrt(Math.max(0,d2))/s.reach});
     }
-    return false;
+    const pick=(list,most)=>(list.length>most?list.sort((p,q)=>p.w-q.w).slice(0,most):list).map(s=>s.i);
+    return {marks:pick(marks,max),blasts:pick(blasts,maxNukes)};
   }
   function wants(tile){
-    if(failed||!shader)return false;
+    if(failed||!shader||window.ShaderWork?.busy)return false;
     let v=verdicts.get(tile);
     if(!v)verdicts.set(tile,v={version:-1,on:false,warm:false});
-    if(v.version!==version){v.version=version;v.on=sites.length>0&&touches(tile);}
+    if(v.version!==version){v.version=version;v.near=sites.length?touches(tile):null;v.on=!!v.near&&v.near.marks.length+v.near.blasts.length>0;}
     // Compile while the mode opens, on a few tiles, not at the first explosion.
     if(!v.on&&warm>0&&!v.warm){v.warm=true;warm--;}
-    return v.on||v.warm;
+    return v.on||v.warm&&!window.ShaderWork?.started;
   }
   function patch(content){
     const proto=content&&Object.getPrototypeOf(content);
@@ -331,7 +351,7 @@ void fragmentMain(FragmentInput fsInput,inout czm_modelMaterial material){
   function attach(target){
     if(!target||failed||!C.CustomShader)return;
     if(host!==target){
-      host=target;shader ||= create();warm=6;
+      host=target;shader ||= create();follow();warm=6;
       // A driver that rejects the shader must never cost the player the map.
       const off=scene.renderError.addEventListener((_,error)=>{
         if(!/shader|program/i.test(String(error?.message||error)))return;
@@ -342,34 +362,56 @@ void fragmentMain(FragmentInput fsInput,inout czm_modelMaterial material){
   }
   // Which tiles are affected changes only when the damage does.
   function place(items){
-    let next='';
-    for(const s of items){const at=s.site||s;next+=s.kind+','+Math.ceil(at.r)+','+s.center.x.toFixed(0)+','+s.center.y.toFixed(0)+','+s.center.z.toFixed(0)+';';}
+    let next=items.length+1;
+    for(const s of items){const at=s.site||s;for(const n of [s.kind,Math.ceil(at.r),s.center.x,s.center.y,s.center.z])next=Math.imul(next,31)+Math.round(n)|0;}
     if(next===signature)return;
     signature=next;version++;
-    sites=items.map(s=>({center:V.clone(s.center),up:V.normalize(s.center,new V()),kind:s.kind,
+    const marks=items.length-nukes;
+    sites=items.map((s,i)=>({i:i<marks?i:i-marks,center:V.clone(s.center),up:V.normalize(s.center,new V()),kind:s.kind,
       reach:(s.site||s).r*(s.kind===NUKE?1.9:s.kind===RUIN?1.75:2.3)}));
   }
   // Eye-space positions keep centimetre precision anywhere on Earth.
   // big: nuclear sites as {center,r,seed,heat,front}; field: their ground levels, when changed.
   function upload(items,view,basis,seconds,big=[],field=null){
-    count=Math.min(max,items.length);nukes=Math.min(maxNukes,big.length);time=seconds%1000;place(nukes?items.concat(big):items);
+    count=Math.min(total,items.length);nukes=Math.min(slots,big.length);items.length=count;big.length=nukes;time=seconds%1000;place(nukes?items.concat(big):items);
     if(field&&shader)shader.setUniform('u_nkField',levels(field));
+    here=nukesHere=0;
     if(!count&&!nukes)return;
+    while(all.length<count)all.push([new V4(),new V4(),new V4()]);
+    while(bigs.length<nukes)bigs.push([new V4(),new V4()]);
     const axis=(o,k)=>{scratch.x=basis[k];scratch.y=basis[k+1];scratch.z=basis[k+2];M.multiplyByPointAsVector(view,scratch,o);};
     axis(east,0);axis(north,4);axis(up,8);
     for(let i=0;i<nukes;i++){
       const s=big[i];
       M.multiplyByPoint(view,s.center,scratch);
-      na[i].x=scratch.x;na[i].y=scratch.y;na[i].z=scratch.z;na[i].w=s.r;
-      nb[i].x=s.seed;nb[i].y=s.heat;nb[i].z=s.front;nb[i].w=i;
+      const [na,nb]=bigs[i];
+      na.x=scratch.x;na.y=scratch.y;na.z=scratch.z;na.w=s.r;
+      nb.x=s.seed;nb.y=s.heat;nb.z=s.front;nb.w=i+(s.ground?.25:0);
     }
     for(let i=0;i<count;i++){
       const s=items[i];
       M.multiplyByPoint(view,s.center,scratch);
-      a[i].x=scratch.x;a[i].y=scratch.y;a[i].z=scratch.z;a[i].w=s.r;
-      b[i].x=s.kind;b[i].y=s.seed;b[i].z=s.heat;b[i].w=0;
-      c[i].x=s.depth;c[i].y=s.from;c[i].z=s.fall;c[i].w=0;
+      const [a,b,c]=all[i];
+      a.x=scratch.x;a.y=scratch.y;a.z=scratch.z;a.w=s.r;
+      b.x=s.kind;b.y=s.seed;b.z=s.heat;b.w=s.kind===RUIN&&s.site?Math.atan2(s.site.dy||0,s.site.dx||1):0;
+      c.x=s.depth;c.y=s.from;c.z=s.fall;c.w=0;
     }
   }
-  return {HOLE,BOWL,RUIN,GONE,BURN,NUKE,max,maxNukes,get ready(){return !!shader&&!failed;},rubble,attach,upload,wants,get count(){return count;}};
+  // Called right before a tile is drawn: hand the shader this tile's marks.
+  function load(tile){
+    const near=verdicts.get(tile)?.near;here=nukesHere=0;
+    if(!near)return;
+    for(const i of near.marks)if(i<count){const m=all[i];V4.clone(m[0],a[here]);V4.clone(m[1],b[here]);V4.clone(m[2],c[here]);here++;}
+    for(const i of near.blasts)if(i<nukes){const m=bigs[i];V4.clone(m[0],na[nukesHere]);V4.clone(m[1],nb[nukesHere]);nukesHere++;}
+  }
+  function follow(){
+    const cx=scene.context;if(!cx?.draw||cx.marks)return;cx.marks=true;
+    const draw=cx.draw;
+    cx.draw=function(command,...rest){
+      const model=command.owner;
+      if(shader&&model?._customShader===shader)load(model._content?._tile);
+      return draw.call(this,command,...rest);
+    };
+  }
+  return {HOLE,BOWL,RUIN,GONE,BURN,NUKE,max,maxNukes,total,get ready(){return !!shader&&!failed;},rubble,attach,upload,wants,get count(){return count;}};
 })();

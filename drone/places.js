@@ -11,7 +11,7 @@ function quickGroundHeight(tileset){
     if(!this._selectedTiles?.length)return slow.call(this,place,scene3d);
     const now=performance.now();
     if(now-at<150&&Math.abs(place.latitude-lat)<1.6e-7&&Math.abs(place.longitude-lon)<1.6e-7)return last;   // 1 m
-    const h=AttackWorld.height({lon:Cesium.Math.toDegrees(place.longitude),lat:Cesium.Math.toDegrees(place.latitude),h:8000});
+    const h=AttackWorld.solid({lon:Cesium.Math.toDegrees(place.longitude),lat:Cesium.Math.toDegrees(place.latitude),h:8000});
     lon=place.longitude;lat=place.latitude;at=now;last=h;
     return h;
   };
