@@ -216,6 +216,7 @@ async function setFlyer(id, save) {
       .map(r => ({node: r.node, base: Cesium.Matrix4.clone(r.node.originalMatrix), to: Cesium.Matrix4.fromTranslation(new Cesium.Cartesian3(r.x, 0, r.z)), back: Cesium.Matrix4.fromTranslation(new Cesium.Cartesian3(-r.x, 0, -r.z))}));
     if (old) { scene.primitives.remove(old); }
     flyerCur = f; makeJets(f); stopFlyerSound();
+    if (typeof refreshTouchPrimer==='function') refreshTouchPrimer();
     if (requestedFlyer.save) {
       try { localStorage.setItem(FLYER_KEY,f.id); } catch (_) {}
       playFlyerVoice();

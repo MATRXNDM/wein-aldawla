@@ -158,13 +158,14 @@ async function addCityOutlines(iso,row,signal){
    if(!citiesByRegion.has(key))citiesByRegion.set(key,[]);citiesByRegion.get(key).push(f);CITY.push(f);
    const name=sourcePlaceName(p);if(name)addPlaceLabel({iso,p:{...p,kind:'city'},text:name,className:'plabel big',bg:cityNameBackground(p.region||p.gov),pos:Cesium.Cartesian3.fromDegrees(...(p.anchor||p.c),700),max:50000});   // anchor: the town itself (make-city-anchors.mjs)
   },signal);
-  if(countrySelected(iso)){cityOutlinesReady.add(iso);cityLocationIndexes.clear();}
+  if(countrySelected(iso)){cityOutlinesReady.add(iso);cityLocationIndexes.clear();invalidatePlaceLookup();}
 }
 async function refreshSelectedSearch(){
  const data=[...selectedPlaceData].filter(([iso])=>countrySelected(iso)).map(([,data])=>data);
  await initSearch(data.flatMap(d=>d.places),data.flatMap(d=>d.official),data.flatMap(d=>d.transport),true);
 }
 async function unloadSelectedPlaces(iso){
+ invalidatePlaceLookup();
  cityOutlinesReady.delete(iso);cityLoadFailures.delete(iso);
  selectedCityLoads.get(iso)?.controller.abort();selectedCityReady.delete(iso);selectedPlaceData.delete(iso);
  CITY=CITY.filter(f=>placeCountry(f.properties)!==iso);
@@ -176,17 +177,24 @@ const citiesByRegion = new Map();
 const regionLocationIndex={grid:new Map(),last:null}, cityLocationIndexes=new Map();
 const regionByKey=new Map();
 let placeRequest=0, placePending=false;
+let locatedLon=NaN,locatedLat=NaN,locatedCount=-1,locatedUntil=0;
+function invalidatePlaceLookup(){
+  placeRequest++;locatedUntil=0;
+}
 function registerRegionLocation(f){
+  invalidatePlaceLookup();
   regionByKey.set(f.properties.key,f);
   const index=DroneGeo.index([f]);
   for(const [key,entries] of index.grid){if(!regionLocationIndex.grid.has(key))regionLocationIndex.grid.set(key,[]);regionLocationIndex.grid.get(key).push(...entries);}
 }
 function unregisterRegionLocation(iso){
+  invalidatePlaceLookup();
   regionLocationIndex.last=null;
   for(const [key,entries] of regionLocationIndex.grid){const kept=entries.filter(e=>e.f.properties.iso!==iso);if(kept.length)regionLocationIndex.grid.set(key,kept);else regionLocationIndex.grid.delete(key);}
   for(const [key,f] of regionByKey)if(f.properties.iso===iso)regionByKey.delete(key);
 }
 function initCityData(original, additional, incremental=false) {
+  invalidatePlaceLookup();
   CITY = original.concat(additional);
   citiesByRegion.clear();
   const add=f=>{
@@ -242,18 +250,30 @@ function queueCityBorders(reg,city,localCities,regionChanged,cityChanged){
   if(regionChanged){borderEpoch++;borderQueryTime=-Infinity;}
 }
 function updatePlace() {
-  const p = [st.lon, st.lat];
+  if(placePending||document.hidden||flight)return;
+  const count=typeof countryRegions==='undefined'?0:countryRegions.size;
+  // Do not cache a candidate during the border confirmation window. Exact
+  // coordinates let even a tiny move across a boundary trigger a fresh lookup.
+  if(pendingPlaceKey===null&&st.lon===locatedLon&&st.lat===locatedLat&&
+      count===locatedCount&&performance.now()<locatedUntil)return;
+  locatedUntil=0;
+  const p=[st.lon,st.lat],request=++placeRequest;
+  const accept=reg=>{
+    if(request!==placeRequest||document.hidden||flight||Math.hypot(st.lon-p[0],st.lat-p[1])>.05)return;
+    applyPlace(reg);
+    if(st.lon===p[0]&&st.lat===p[1]&&pendingPlaceKey===null){
+      locatedLon=p[0];locatedLat=p[1];locatedCount=count;locatedUntil=performance.now()+15000;
+    }
+  };
   if(typeof workerGeometry==='function'&&!geometryWorkerFailed){
-    if(placePending)return;
-    placePending=true;const request=++placeRequest;
+    placePending=true;
     const countries=[...countryRegions.keys()].filter(countrySelected);
     workerGeometry('locate',{point:p,countries}).then(result=>{
-      if(request!==placeRequest || document.hidden || flight || Math.hypot(st.lon-p[0],st.lat-p[1])>.05)return;
-      applyPlace(result.ready ? regionByKey.get(result.key)||null : DroneGeo.locate(regionLocationIndex,p));
-    }).catch(()=>applyPlace(DroneGeo.locate(regionLocationIndex,p))).finally(()=>{placePending=false;});
+      accept(result.ready ? regionByKey.get(result.key)||null : DroneGeo.locate(regionLocationIndex,p));
+    },()=>accept(DroneGeo.locate(regionLocationIndex,p))).finally(()=>{placePending=false;});
     return;
   }
-  applyPlace(typeof DroneGeo==='undefined' ? (here.reg&&holds(here.reg,p)?here.reg:REG.find(f=>holds(f,p))||null) : DroneGeo.locate(regionLocationIndex,p));
+  accept(typeof DroneGeo==='undefined' ? (here.reg&&holds(here.reg,p)?here.reg:REG.find(f=>holds(f,p))||null) : DroneGeo.locate(regionLocationIndex,p));
 }
 let pendingPlaceKey=null,pendingPlaceSince=0;
 function applyPlace(reg,immediate=false) {

@@ -68,6 +68,7 @@ function updateOfficialGlow() {
     if(b.glow) b.glow.show=!!show;
   }
 }
+let cruiseDisplayed=null;
 function updateRichVisuals(dt) {
   if(document.hidden) return;
   const turn=Math.atan2(Math.sin(st.heading-bankHeading),Math.cos(st.heading-bankHeading))/Math.max(.001,dt);
@@ -77,6 +78,9 @@ function updateRichVisuals(dt) {
   if(cameraBank) viewer.camera.twistRight(cameraBank);
   if((richTick+=dt)<.1) return; richTick=0;
   if(scene.skyAtmosphere) {const high=Math.min(1,Math.max(0,(st.h-20000)/60000));scene.skyAtmosphere.brightnessShift=-.25*high;scene.skyAtmosphere.saturationShift=.15*high;}
-  cruiseButton.textContent=cruise?'وقّف الطيران المستقيم':'طيران مستقيم';
-  cruiseButton.setAttribute('aria-pressed',String(!!cruise));
+  if(cruiseDisplayed!==!!cruise){
+    cruiseDisplayed=!!cruise;
+    cruiseButton.textContent=cruise?'وقّف الطيران المستقيم':'طيران مستقيم';
+    cruiseButton.setAttribute('aria-pressed',String(cruiseDisplayed));
+  }
 }

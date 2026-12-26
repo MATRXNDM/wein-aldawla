@@ -47,6 +47,10 @@ body:has(.panel:not([hidden])) #attack-hud,body:has(#start-cover:not([hidden]):n
  #attack-controls #attack-fire{height:49px;min-width:49px}
 }
 /* Mouse and keyboard fly without on-screen buttons; touch screens still need them. */
+/* Phone weapons share the bottom row below the stick and lift, even on tall screens. */
+body.dev-phone #attack-controls{display:flex;left:50%;right:auto;bottom:calc(4px + env(safe-area-inset-bottom));transform:translateX(-50%);gap:6px;padding:3px}
+body.dev-phone #attack-controls button{min-width:48px;min-height:44px}
+body.dev-phone #attack-controls #attack-fire{height:48px;min-width:56px}
 @media(pointer:fine) and (hover:hover){
  #attack-controls{display:none!important}
  #attack-status{top:auto;bottom:22px}

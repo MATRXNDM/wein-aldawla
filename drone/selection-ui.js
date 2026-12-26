@@ -21,6 +21,7 @@ function renderSelectionList(){
  }
 }
 function applyOverlaySettings(){
+ if(typeof invalidatePlaceLookup==='function')invalidatePlaceLookup();
  document.body.classList.toggle('hide-all',prefs.hideAll);$('restore-overlays').hidden=!prefs.hideAll;
  $('hideAll').checked=prefs.hideAll;
  invalidateBorders();labelScan=-Infinity;
@@ -101,6 +102,12 @@ function toggleKeyCountry(iso){
  mapKeySignature='';renderMapKey();
 }
 function renderMapKey(){
+ // Country search still calls cacheKeyNames(current) on demand. Do not sort
+ // every selected country's city list for a hidden sidebar.
+ if(!showsFlightPart('mapkey')){
+  if(!mapKey.hidden)mapKey.hidden=true;
+  mapKeySignature='';return;
+ }
  const dock=document.getElementById('hud-dock');if(dock&&mapKey.parentElement!==dock)dock.append(mapKey);   // the dock is built after this script runs
  const show=!prefs.hideAll&&(prefs.governorateLayer||prefs.citiesLayer);
  const countries=show?[...selectedCountries].filter(iso=>lazyCountries.has(iso)):[];
@@ -112,7 +119,7 @@ function renderMapKey(){
  if(signature===mapKeySignature)return;mapKeySignature=signature;
  const scroll=mapKey.scrollTop;
  mapKey.hidden=!countries.length;mapKey.replaceChildren();
- const row=(cls,color,text,kind,key,title)=>{const r=document.createElement('div'),sq=document.createElement('i');r.className='key-row '+cls+(guide?.key===key?' key-target':'');r.dataset.kind=kind;r.dataset.key=key;r.title=title||'كبسة: سهم للاتجاه · كبستين: طير لهون';if(color)sq.style.background=color;r.append(sq,text);mapKey.append(r);return r;};
+ const row=(cls,color,text,kind,key,title)=>{const r=document.createElement('div'),sq=document.createElement('i');r.className='key-row '+cls+(guide?.key===key?' key-target':'');r.dataset.kind=kind;r.dataset.key=key;r.dataset.name=text;r.title=title||'كبسة: سهم للاتجاه · كبستين: طير لهون';if(color)sq.style.background=color;r.append(sq,text);mapKey.append(r);return r;};
  for(const iso of countries){
   const open=keyCountryOpen(iso);
   row('key-country',countryLineCss(iso),(open?'▾ ':'▸ ')+(COUNTRY[iso]||iso),'country',iso,'كبسة: افتح/سكّر محافظاتها · كبستين: طير لهون');
@@ -122,6 +129,7 @@ function renderMapKey(){
   for(const g of shownFirst(names.govs)){
    const r=row('key-gov'+(g.key===hereKey?' key-here':''),cityNameBackground(g.key),g.ar,'gov',g.key);
    if(g.cities.length){const b=document.createElement('button');b.type='button';b.className='key-open';b.textContent=keyOpenGov.has(g.key)?'▾':'▸';b.title='مدنها';
+    b.setAttribute('aria-label','مدن '+g.ar);b.setAttribute('aria-expanded',String(keyOpenGov.has(g.key)));
     b.onclick=e=>{e.stopPropagation();keyOpenGov.has(g.key)?keyOpenGov.delete(g.key):keyOpenGov.add(g.key);mapKeySignature='';renderMapKey();};b.ondblclick=e=>e.stopPropagation();r.prepend(b);}
    if(keyOpenGov.has(g.key))for(const t of shownFirst(g.cities,null))row('key-city',null,t.name,'city',t.key).dataset.parent=g.key;
   }
@@ -161,26 +169,54 @@ function pinLabel(p){
   pos:Cesium.Cartesian3.fromDegrees(p.lon,p.lat,(Number.isFinite(p.g)?p.g:p.h)+40)};
  addPlaceLabel(L);PIN_LABELS.push(L);p.label=L;labelScan=-Infinity;
 }
-function dropPin(p){
- if(p.label){removePlaceLabel(p.label);const i=PIN_LABELS.indexOf(p.label);if(i>=0)PIN_LABELS.splice(i,1);}
- pins=pins.filter(q=>q!==p);savePins();renderPins();
+let lastPinRemoval=null;
+function dropPin(p,row){
+ const index=pins.indexOf(p);if(index<0)return;
+ if(lastPinRemoval){clearVisibleTimeout(lastPinRemoval.timer);lastPinRemoval.row.remove();lastPinRemoval=null;}
+ if(guide?.pin===p)setGuide(null);
+ if(p.label){removePlaceLabel(p.label);const i=PIN_LABELS.indexOf(p.label);if(i>=0)PIN_LABELS.splice(i,1);p.label=null;}
+ pins.splice(index,1);savePins();
+ if(!row){renderPins();return;}
+ // Leave the undo action exactly where the thumb was, even far down a list.
+ const undo=document.createElement('button');undo.textContent='رجّع «'+p.name+'»';undo.className='pin-undo';
+ row.replaceChildren(undo);
+ const removal=lastPinRemoval={row,timer:visibleTimeout(()=>{
+  if(lastPinRemoval!==removal)return;
+  lastPinRemoval=null;row.remove();
+  if(!pins.length)renderPins();
+ },8000)};
+ undo.onclick=()=>{
+  if(lastPinRemoval!==removal||!undo.isConnected)return;
+  if(pins.length>=200){$('pin-status').textContent='أماكنك مليانة.';return;}
+  clearVisibleTimeout(removal.timer);lastPinRemoval=null;
+  pins.splice(Math.min(index,pins.length),0,p);pinLabel(p);
+  if(savePins())$('pin-status').textContent='';
+  renderPins();
+ };
 }
 function renderPins(){
+ if($('pins-panel').hidden)return;
  const list=$('pin-list');list.replaceChildren();
  if(!pins.length){const e=document.createElement('p');e.textContent='لسا ما علّمت ولا مكان.';e.style.opacity='.7';list.append(e);return;}
+ const from=[st.lon,st.lat];
  for(const p of pins){
   const row=document.createElement('div'),text=document.createElement('div'),go=document.createElement('button'),del=document.createElement('button');
   row.className='pin-row';text.className='pin-text';text.textContent='📍 '+p.name;
-  if(p.where){const s=document.createElement('small');s.textContent=p.where;text.append(s);}
+  const s=document.createElement('small'),direct=document.createElement('button');
+  s.textContent=fmtKm(greatCircle(from,[p.lon,p.lat]).km)+(p.where?' · '+p.where:'');text.append(s);
+  direct.textContent='دلّني';direct.setAttribute('aria-label','دلّني على '+p.name);
+  direct.onclick=()=>explorePlace({ar:p.name,kind:p.sight?.kind,c:[p.lon,p.lat]},true,p);
+  go.setAttribute('aria-label','روح لـ'+p.name);
   go.textContent='روح';go.onclick=()=>{
    if(p.sight&&typeof p.sight==='object'){
     const id=/^Q\d+$/.test(p.sight.id)?p.sight.id:'';
     explorePlace({...p.sight,c:[p.lon,p.lat],id},false);return;
    }
+   setGuide(null);
    if(!flyTo({lon:p.lon,lat:p.lat,h:Math.min(3000000,Math.max(25,p.h))}))$('pin-status').textContent='ما قدرت أطير لهالنقطة.';
   };
-  del.textContent='امسح';del.setAttribute('aria-label','امسح '+p.name);del.onclick=()=>dropPin(p);
-  row.append(text,go,del);list.append(row);
+  del.textContent='امسح';del.setAttribute('aria-label','امسح '+p.name);del.onclick=()=>dropPin(p,row);
+  row.append(text,go,direct,del);list.append(row);
  }
 }
 $('pin-form').addEventListener('submit',e=>{
@@ -194,22 +230,25 @@ $('pin-form').addEventListener('submit',e=>{
  input.value='';if(ok)$('pin-status').textContent='انعلّم «'+name+'».';
 });
 for(const p of pins)pinLabel(p);
-renderPins();
 panelIds.push('pins-panel');
-shortcuts.KeyB=()=>{$('pin-status').textContent='';togglePanel('pins-panel');};
+shortcuts.KeyB=()=>{$('pin-status').textContent='';togglePanel('pins-panel');renderPins();};
 {const b=document.createElement('button');b.textContent='📍 أماكني';b.title='علّم مكانك وارجعله — B';b.onclick=shortcuts.KeyB;$('tools').append(b);}
 $('keys').append(' · B أماكني');
-// A point saved before the ground there had loaded gets its real ground height once it is known.
-setInterval(()=>{
- if(document.hidden||!tiles)return;
- for(const p of pins){
+// One terrain probe per turn. A dense list must never resample 200 pins at once.
+let pinCursor=0;
+function settleNextPin(){
+ if(document.hidden||!tiles||flight||!pins.length)return;
+ for(let i=0;i<Math.min(pins.length,20);i++){
+  if(pinCursor>=pins.length)pinCursor=0;
+  const p=pins[pinCursor++];
   if(Number.isFinite(p.g)||!p.label)continue;
   if(greatCircle([st.lon,st.lat],[p.lon,p.lat]).km>45)continue;
   const g=tiles.getHeight(Cesium.Cartographic.fromDegrees(p.lon,p.lat),scene);
-  if(!Number.isFinite(g)||g<-500||g>9000)continue;
-  p.g=g;p.label.pos=Cesium.Cartesian3.fromDegrees(p.lon,p.lat,g+40);savePins();
+  if(!Number.isFinite(g)||g<-500||g>9000)return;
+  p.g=g;p.label.pos=Cesium.Cartesian3.fromDegrees(p.lon,p.lat,g+40);savePins();return;
  }
-},2000);
+}
+setInterval(settleNextPin,500);
 
 // --- Shared helpers for the guide arrow and the distance measure (25 Nov) ---
 function greatCircle(a,b){   // km and bearing (radians, from north) from point a to point b, both [lon,lat]
@@ -237,7 +276,7 @@ function navBox(){const box=document.createElement('div'),arrow=document.createE
  box.className='nav-box';box.hidden=true;arrow.className='nav-arrow';arrow.textContent='↑';x.type='button';x.textContent='✕';box.className='nav-box box';box.append(arrow,text,x);navDock.append(box);return {box,arrow,text,x};}
 
 // --- Guide: one click on a place in the side box = arrow towards it; two clicks = fly there ---
-let guide=null;
+let guide=null,guideNotice=0;
 const guideUI=navBox();guideUI.x.title='وقّف السهم';guideUI.x.onclick=()=>setGuide(null);
 function placeTarget(kind,key){
  if(kind==='country'){const row=lazyCountries.get(key),c=row?.frame||row?.center;if(!c)return null;return {kind,key,iso:key,name:COUNTRY[key]||key,lon:c[0],lat:c[1],h:200000};}
@@ -253,24 +292,67 @@ function placeTarget(kind,key){
  return {kind,key,iso:f.properties.iso,name:f.properties.ar+(f.properties.arMissing?' *':''),lon:f.center[0],lat:f.center[1],h:4000};
 }
 function setGuide(t,message){
+ clearVisibleTimeout(guideNotice);guideNotice=0;
  if(guide)dropMarker(guide.label);
- guide=t;guideUI.box.hidden=!t;mapKeySignature='';
+ guide=t;resetGuideTrack();guideUI.box.hidden=!t;mapKeySignature='';
  if(t){t.label=markerLabel('🎯 '+t.name,t.lon,t.lat,'guide');updateGuide();}
- else if(message){guideUI.box.hidden=false;guideUI.arrow.textContent='✓';guideUI.arrow.style.transform='';guideUI.text.textContent=message;visibleTimeout(()=>{if(!guide)guideUI.box.hidden=true;},4000);}
+ else if(message){
+  guideUI.box.hidden=false;guideUI.arrow.textContent='✓';guideUI.arrow.style.transform='';guideUI.text.textContent=message;
+  guideNotice=visibleTimeout(()=>{guideNotice=0;if(!guide)guideUI.box.hidden=true;},4000);
+ }
+}
+function resetGuideTrack(){if(guide){guide.lastKm=NaN;guide.cue='';}}
+// A little hysteresis keeps the words steady while the arrow stays exact.
+function turnCue(delta,previous){
+ const angle=Math.atan2(Math.sin(delta),Math.cos(delta))*180/Math.PI;
+ const size=Math.abs(angle);
+ if(size<=(previous==='قدّامك'?18:12))return 'قدّامك';
+ if(size>=(previous==='وراك'?150:160))return 'وراك';
+ return angle>0?'لفّ يمين':'لفّ يسار';
+}
+document.addEventListener('visibilitychange',resetGuideTrack);
+// Project the goal onto the short great-circle arc between manual samples.
+// The nearest point on the infinite arc counts only if it's inside this step.
+function crossedGuide(t,lon,lat,radius){
+ if(!Number.isFinite(t.lastKm))return false;
+ const rad=Math.PI/180,a=t.lastLat*rad,b=lat*rad,dl=(lon-t.lastLon)*rad;
+ const east=Math.sin(dl)*Math.cos(b),north=Math.cos(a)*Math.sin(b)-Math.sin(a)*Math.cos(b)*Math.cos(dl);
+ const dot=Math.sin(a)*Math.sin(b)+Math.cos(a)*Math.cos(b)*Math.cos(dl);
+ const step=Math.atan2(Math.hypot(east,north),dot);
+ if(!step||step*6371+radius<t.lastKm)return false;
+ const d=t.lastKm/6371,delta=t.lastBearing-Math.atan2(east,north);
+ if(Math.abs(Math.sin(d)*Math.sin(delta))>=Math.sin(radius/6371))return false;
+ const along=Math.atan2(Math.sin(d)*Math.cos(delta),Math.cos(d));
+ return along>=0&&along<=step;
 }
 function updateGuide(){
  if(!guide)return;
- const arrived=guide.kind==='gov'?here.reg?.properties.key===guide.key:guide.kind==='city'||guide.kind==='landmark'?greatCircle([st.lon,st.lat],[guide.lon,guide.lat]).km<(guide.kind==='city'?2:.35):here.reg?.properties.iso===guide.key;
- if(arrived){const name=guide.name;setGuide(null,'وصلت: '+name);return;}
+ if(flight){resetGuideTrack();return;}
  const {km,bearing}=greatCircle([st.lon,st.lat],[guide.lon,guide.lat]);
- guideUI.arrow.textContent='↑';guideUI.arrow.style.transform='rotate('+(bearing-st.heading)+'rad)';
- guideUI.text.textContent='🎯 '+guide.name+' · '+fmtKm(km);
+ const radius=guide.kind==='city'?2:guide.kind==='landmark'?0.35:0;
+ const arrived=radius?km<radius||crossedGuide(guide,st.lon,st.lat,radius):
+  guide.kind==='gov'?here.reg?.properties.key===guide.key:here.reg?.properties.iso===guide.key;
+ if(arrived){const name=guide.name;setGuide(null,'وصلت: '+name);return;}
+ guide.lastKm=km;guide.lastBearing=bearing;guide.lastLon=st.lon;guide.lastLat=st.lat;
+ if(guideUI.arrow.textContent!=='↑')guideUI.arrow.textContent='↑';
+ const delta=bearing-st.heading,rotation='rotate('+delta+'rad)';
+ const phone=typeof DEVICE!=='undefined'&&DEVICE==='phone';
+ if(phone)guide.cue=turnCue(delta,guide.cue);
+ const line=phone?guide.cue+' · '+fmtKm(km)+' · \u2068'+guide.name+'\u2069':'🎯 '+guide.name+' · '+fmtKm(km);
+ if(guideUI.arrow.style.transform!==rotation)guideUI.arrow.style.transform=rotation;
+ if(guideUI.text.textContent!==line)guideUI.text.textContent=line;
 }
 let keyClickTimer=0;
+// A child button stops bubbling. Cancel the earlier delayed row action before
+// the child changes the list, also for a keyboard-generated button click.
+function cancelRowAction(e){if(e.target.closest('button'))clearTimeout(keyClickTimer);}
+mapKey.addEventListener('pointerdown',cancelRowAction,true);
+mapKey.addEventListener('click',cancelRowAction,true);
 mapKey.addEventListener('click',e=>{
  const r=e.target.closest('.key-row');if(!r)return;
  // Wait a moment: a second click turns it into "fly there" instead. One click on a country opens/closes its list.
  clearTimeout(keyClickTimer);keyClickTimer=setTimeout(()=>{
+  if(!r.isConnected||document.hidden||panelOpen())return;
   if(r.dataset.kind==='country'){toggleKeyCountry(r.dataset.key);return;}
   const t=placeTarget(r.dataset.kind,r.dataset.key);if(t)setGuide(t);},260);
 });
@@ -288,26 +370,38 @@ const measureUI=navBox();measureUI.arrow.textContent='📏';measureUI.x.title='�
 const measureLine=viewer.entities.add({show:false,polyline:{positions:[],width:4,arcType:Cesium.ArcType.GEODESIC,material:new Cesium.PolylineDashMaterialProperty({color:Cesium.Color.fromCssColorString('#b3e5fc'),dashLength:24})}});
 function clearMeasure(){if(measure){dropMarker(measure.aL);dropMarker(measure.bL);}measure=null;measureUI.box.hidden=true;measureLine.show=false;measureButton.textContent='📏 قياس';}
 function measureStep(){
- if(!measure){measure={a:[st.lon,st.lat],b:null,flown:0,last:[st.lon,st.lat]};measure.aL=markerLabel('📏 البداية',st.lon,st.lat,'measure');measureButton.textContent='📏 حدّد النهاية';measureUI.box.hidden=false;updateMeasure();return;}
+ if(!measure){measure={a:[st.lon,st.lat],b:null,flown:0,last:[st.lon,st.lat],next:[0,0]};measure.aL=markerLabel('📏 البداية',st.lon,st.lat,'measure');measureButton.textContent='📏 حدّد النهاية';measureUI.box.hidden=false;updateMeasure();return;}
  if(!measure.b){measure.b=[st.lon,st.lat];measure.bL=markerLabel('🏁 النهاية',st.lon,st.lat,'measure');measureButton.textContent='📏 امسح القياس';updateMeasure();return;}
  clearMeasure();
 }
 function updateMeasure(){
  if(!measure)return;
- if(!measure.b&&!flight){const step=greatCircle(measure.last,[st.lon,st.lat]).km;if(step<50)measure.flown+=step;}   // teleports are not flown distance
- measure.last=[st.lon,st.lat];
- const end=measure.b||[st.lon,st.lat],{km}=greatCircle(measure.a,end);
- measureUI.text.textContent=(measure.b?'المسافة: ':'من البداية: ')+fmtKm(km)+' خط مستقيم · طرت '+fmtKm(measure.flown);
+ const m=measure;
+ const moved=!m.b&&(m.last[0]!==st.lon||m.last[1]!==st.lat);
+ if(moved){
+  const next=m.next;next[0]=st.lon;next[1]=st.lat;
+  if(!flight){const step=greatCircle(m.last,next).km;if(step<50)m.flown+=step;}
+  m.next=m.last;m.last=next;
+ }
+ const end=m.b||m.last;
+ if(moved||m.fixed!==m.b){
+  m.fixed=m.b;m.km=greatCircle(m.a,end).km;m.lineDirty=true;
+  const text=(m.b?'المسافة: ':'من البداية: ')+fmtKm(m.km)+' خط مستقيم · طرت '+fmtKm(m.flown);
+  if(measureUI.text.textContent!==text)measureUI.text.textContent=text;
+ }
  // The line is drawn only from high up (top view), high above the ground, so it never cuts through hills.
  const high=(viewer.camera.positionCartographic?.height||0)-(Number.isFinite(ground)?ground:0)>12000;
- measureLine.polyline.positions=Cesium.Cartesian3.fromDegreesArrayHeights([measure.a[0],measure.a[1],9900,end[0],end[1],9900]);
- measureLine.show=high&&!prefs.hideAll&&km>.05;
+ const show=high&&!prefs.hideAll&&m.km>.05;
+ if(show&&m.lineDirty){
+  measureLine.polyline.positions=Cesium.Cartesian3.fromDegreesArrayHeights([m.a[0],m.a[1],9900,end[0],end[1],9900]);
+  m.lineDirty=false;
+ }
+ if(measureLine.show!==show)measureLine.show=show;
 }
 const measureButton=document.createElement('button');measureButton.textContent='📏 قياس';measureButton.title='قياس المسافة بين نقطتين — M';measureButton.onclick=()=>measureStep();$('tools').append(measureButton);
 shortcuts.KeyM=measureStep;$('keys').append(' · M قياس');
-setInterval(()=>{if(document.hidden)return;updateGuide();updateMeasure();
- // Sit just above the keys bar, whatever its height (it is hidden on phones: the stylesheet decides there).
- const k=$('keys'),b=k.offsetParent?Math.round(k.offsetHeight+28)+'px':'';if(navDock.style.bottom!==b)navDock.style.bottom=b;},150);
+// The shortcut bar is retired. Leave dock placement to the responsive stylesheet.
+setInterval(()=>{if(document.hidden)return;updateGuide();updateMeasure();},150);
 
 // --- City tours: pick a city or governorate, fly there, then visit its most famous places (top 5 by Wikipedia
 // articles, from selection-data/tours/<ISO>.json built by make-tours.mjs). Loaded only when asked for. ---
@@ -321,22 +415,44 @@ async function tourPlaces(iso){
  }
  return tourFiles.get(iso);
 }
-function tourTargets(){   // every country (its most famous places), plus cities and governorates of ticked countries
- const out=[];
- for(const row of countryCatalogue)if(row.center)out.push({iso:row.iso,kind:'دولة',name:COUNTRY[row.iso]||row.name,en:row.iso,c:row.center,match:()=>true});
- for(const [iso,feats] of countryRegions)if(countrySelected(iso))for(const f of feats)out.push({iso,kind:'محافظة',name:f.properties.ar+(f.properties.arMissing?' *':''),en:f.properties.en,c:f.center,match:p=>p.gov===f.properties.key});
- for(const f of CITY){const p=f.properties,iso=placeCountry(p);if(!countrySelected(iso)||!p.c)continue;const key=p.key||p.region+'~'+p.en;
+function countryTourTarget(row){
+ return {iso:row.iso,kind:'دولة',name:COUNTRY[row.iso]||row.name,en:row.iso,c:row.center,match:()=>true};
+}
+function tourTargets(query){   // Build only the first screen of matches, keeping catalogue order.
+ const out=[],matches=(name,en)=>searchText((name||'')+' '+(en||'')).includes(query);
+ for(const row of countryCatalogue)if(row.center&&matches(COUNTRY[row.iso]||row.name,row.iso)){
+  out.push(countryTourTarget(row));if(out.length===20)return out;
+ }
+ for(const [iso,feats] of countryRegions)if(countrySelected(iso))for(const f of feats){
+  const p=f.properties,name=p.ar+(p.arMissing?' *':'');if(!matches(name,p.en))continue;
+  out.push({iso,kind:'محافظة',name,en:p.en,c:f.center,match:q=>q.gov===p.key});
+  if(out.length===20)return out;
+ }
+ for(const f of CITY){const p=f.properties,iso=placeCountry(p);if(!countrySelected(iso)||!p.c||!matches(p.ar||p.en,p.en))continue;const key=p.key||p.region+'~'+p.en;
   // tour places carry a city key only for the older city sets; otherwise a place counts if it lies inside the city
-  out.push({iso,kind:'مدينة',name:p.ar||p.en,en:p.en,c:p.c,match:q=>q.city===key||(!q.city&&Array.isArray(q.c)&&holds(f,q.c))});}
- for(const [iso,data] of selectedPlaceData)if(countrySelected(iso))for(const p of data.places)if(p.kind==='city')
+  out.push({iso,kind:'مدينة',name:p.ar||p.en,en:p.en,c:p.c,match:q=>q.city===key||(!q.city&&Array.isArray(q.c)&&holds(f,q.c))});
+  if(out.length===20)return out;
+ }
+ for(const [iso,data] of selectedPlaceData)if(countrySelected(iso))for(const p of data.places)if(p.kind==='city'&&matches(p.ar||p.en,p.en)){
   out.push({iso,kind:'قرب المدينة',name:p.ar||p.en,en:p.en,c:p.c,match:q=>
     q.city===(p.key||(p.wikidata?'point:'+p.wikidata:p.region+'~'+p.en))||(!q.city&&Array.isArray(q.c)&&greatCircle(p.c,q.c).km<=15)});
+  if(out.length===20)return out;
+ }
  return out;
 }
 function renderTourResults(){
  const q=searchText($('city-tour-search').value),box=$('city-tour-results');box.replaceChildren();
- if(!q){$('city-tour-status').textContent='';return;}
- const hits=tourTargets().filter(t=>searchText(t.name+' '+t.en).includes(q)).slice(0,20);
+ if(!q){
+  $('city-tour-status').textContent='';
+  const iso=here.reg?.properties.iso,row=iso&&!flight&&countrySelected(iso)&&lazyCountries.get(iso);
+  if(row?.center){
+   const t=countryTourTarget(row),b=document.createElement('button');
+   b.textContent='جولة بهالبلد · '+t.name;b.className='tour-here';
+   b.onclick=()=>startCityTour(t);box.append(b);
+  }
+  return;
+ }
+ const hits=tourTargets(q);
  $('city-tour-status').textContent=hits.length?'':'ما لقينا مكان بهالاسم بالدول المعلّمة (المدن بتطلع لما يكون مفتاح المدن شغّال).';
  for(const t of hits){const b=document.createElement('button');b.textContent=t.name+' · '+t.kind+(t.kind==='دولة'?'':' · '+(COUNTRY[t.iso]||t.iso));b.onclick=()=>startCityTour(t);box.append(b);}
 }
@@ -350,6 +466,10 @@ cityTourUI.text.className='tour-text';cityTourUI.text.setAttribute('role','butto
 const tourPrev=document.createElement('button'),tourNext=document.createElement('button');
 tourPrev.type=tourNext.type='button';tourPrev.textContent='◀';tourPrev.title='المكان اللي قبل';tourNext.textContent='التالي ▶';tourNext.title='المكان الجاي';
 cityTourUI.box.insertBefore(tourNext,cityTourUI.x);cityTourUI.box.insertBefore(tourPrev,tourNext);
+const tourMore=document.createElement('button');
+tourMore.type='button';tourMore.textContent='أماكن تانية';tourMore.hidden=true;
+cityTourUI.box.insertBefore(tourMore,tourNext);
+tourMore.onclick=()=>extendTour(cityTour);
 const tourList=document.createElement('div');tourList.className='tour-list box';tourList.hidden=true;navDock.append(tourList);
 tourPrev.onclick=()=>{if(cityTour?.stops&&cityTour.index>0)goToStop(cityTour,cityTour.index-1);};
 tourNext.onclick=()=>{if(cityTour?.stops)goToStop(cityTour,cityTour.index+1);};
@@ -487,6 +607,7 @@ function tourControls(){
  cityTourUI.arrow.textContent=run?.single?'⌖':'🗺';
  cityTourUI.box.classList.toggle('one-place',!!run?.single);
  tourPrev.hidden=tourNext.hidden=!ready||!!run.single;
+ tourMore.hidden=!ready||!run.more?.length||run.index!==run.stops.length-1;
  tourInfoBtn.hidden=!ready||run.index<0||!run.stops[run.index]?.id;
  if(tourInfoBtn.hidden)tourInfo.hidden=true;else if(!tourInfo.hidden)showTourInfo();   // follows "next" / "previous"
  if(!ready)return;
@@ -506,6 +627,24 @@ function tourHeight(lon,lat){   // flyTo wants height above sea level: stay ~450
  const near=greatCircle([lon,lat],[st.lon,st.lat]).km<20;
  return Math.max(25,(Number.isFinite(g)&&g>-450&&g<9000?g:near&&Number.isFinite(ground)?ground:800)+450);
 }
+function tourBatches(places,match){
+ const stops=[],more=[],ids=new Set(),points=new Set();
+ for(const p of places){
+  if(!match(p)||!p.c)continue;
+  const key=sightKey(p),point=p.c.join(',');
+  if(ids.has(key)||points.has(point))continue;
+  ids.add(key);points.add(point);
+  (stops.length<5?stops:more).push(p);
+  if(more.length===5)break;
+ }
+ return {stops,more};
+}
+function extendTour(run){
+ if(!run?.more?.length||run.index!==run.stops.length-1)return;
+ const next=run.stops.length;
+ run.stops.push(...run.more);run.more=null;
+ tourList.hidden=true;goToStop(run,next);
+}
 async function startCityTour(t){
  closePanels();if(typeof stopTour==='function')stopTour();setGuide(null);stopCityTour();
  const run={t,stops:null,index:-1,label:null};cityTour=run;
@@ -514,16 +653,16 @@ async function startCityTour(t){
  const places=await tourPlaces(t.iso);
  if(cityTour!==run)return;
  if(places===null){stopCityTour('ما قدرنا نحمّل أماكن الجولة؛ تأكّد من الاتصال وجرّب كمان مرة.');return;}
- run.stops=places.filter(t.match).slice(0,5);
+ Object.assign(run,tourBatches(places,t.match));
  if(!run.stops.length){stopCityTour(t.name+': ما فيها أماكن مشهورة بمصادرنا للجولة.');return;}
  cityTourUI.text.textContent=(t.kind==='قرب المدينة'?'جولة قرب ':'جولة ')+t.name+' · '+run.stops.length+' أماكن · اكبس هون لتختار';
  tourControls();tourList.hidden=false;renderTourList();
 }
-function explorePlace(p,guideOnly){
+function explorePlace(p,guideOnly,pin=null){
  closePanels();if(typeof stopTour==='function')stopTour();setGuide(null);stopCityTour();
  if(guideOnly){
   flight=null;clearMapFrame();
-  setGuide({kind:p.kind==='مدينة'?'city':'landmark',name:p.ar||p.en,lon:p.c[0],lat:p.c[1]});return;
+  setGuide({kind:p.kind==='مدينة'?'city':'landmark',name:p.ar||p.en,lon:p.c[0],lat:p.c[1],pin});return;
  }
  const run=cityTour={t:{name:p.country},single:true,stops:[p],index:-1,label:null};
  cityTourUI.box.hidden=false;goToStop(run,0);

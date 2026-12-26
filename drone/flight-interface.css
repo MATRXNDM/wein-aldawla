@@ -254,6 +254,8 @@ body #labels .plabel.tp.emb{background:#28547ce8}body #labels .plabel.tp.gov{bac
 #nav-dock .one-place>button:last-child{margin-inline-start:auto}
 #nav-dock .tour-info{font-size:14px;line-height:1.75;max-height:min(40vh,360px);overflow-y:auto}
 #nav-dock .tour-info :is(b,strong,h3){color:var(--gold)}
+#city-tour-results button{min-height:44px}
+body #city-tour-results button.tour-here{width:100%;padding:10px;color:var(--gold);background:var(--active);border-color:var(--rule)}
 #nav-dock .tour-list button{border:0;border-bottom:1px solid var(--rule);border-radius:0;padding:9px;background:transparent}
 #nav-dock .tour-list .tour-current{outline:0;background:var(--active);color:var(--gold);border-radius:10px}
 body #notice-stack .box,body #pin-status,body #city-tour-status{color:var(--gold);font:400 13px/1.9 var(--ui)}
@@ -261,6 +263,14 @@ body #notice-stack .box{background:#202620f7}
 #pin-list .pin-row,.panel .pin-row{gap:8px;padding-block:10px;border-color:var(--edge)}
 body #pin-name{min-width:0!important}
 #pin-form button,.panel .pin-row button{padding:8px 12px;font-size:13.5px}
+#pin-list .pin-row button.pin-undo{grid-column:1/-1;flex:1;min-height:44px;overflow-wrap:anywhere;white-space:normal;color:var(--gold);background:var(--active);margin:0}
+@media(pointer:coarse),(max-width:510px){
+ #pin-list .pin-row{display:grid;grid-template-columns:1fr 1fr auto;gap:7px}
+ #pin-list .pin-text{grid-column:1/-1}
+ #pin-list .pin-row button,#pin-form button{min-height:44px;min-width:44px}
+ #pin-list .pin-row button:nth-of-type(2){color:var(--gold);background:var(--active)}
+ #pin-list .pin-row button:last-child:not(.pin-undo){margin-inline-start:10px;color:var(--muted)}
+}
 #city-tour-results button,body #destinations button,#search-results button{padding:10px 12px;line-height:1.65;background:var(--wash);border-color:var(--rule)}
 #city-tour-panel>p,#pins-panel>p{font-size:13px;color:var(--muted)}
 body #help-panel{width:min(552px,calc(100vw - 28px))}
@@ -317,9 +327,8 @@ body #restore-overlays,#photo-exit{opacity:.9;background:var(--glass);border-col
  body #hud-dock #tools #settings-button,body #hud-dock #tools [data-part=t-full]{flex:0 0 42px}
  body #hud-dock #tools .tool-action svg{width:18px;height:18px}
  body #hud-dock #map-key{max-height:26dvh;max-width:min(100%,370px);width:fit-content;min-width:113px;justify-self:start;padding:4px 8px}
- body #hud-dock #map-key :is(.key-x,.key-pm,.key-open){min-width:32px;height:33px}
- body #hud-dock #map-key .key-country{min-height:34px}
- body #hud-dock #map-key .key-row{white-space:normal;overflow-wrap:anywhere}
+ body #hud-dock #map-key :is(.key-x,.key-pm,.key-open){flex:0 0 44px;min-width:44px;height:44px;font-size:16px}
+ body #hud-dock #map-key .key-row{min-height:44px;white-space:normal;overflow-wrap:anywhere}
  body #hud-dock #map-key .key-gov{font-size:13px}
  body #hud-dock #hud{width:min(100%,260px);min-width:0;padding:11px 13px}
  body #hud-dock #visits,body #hud-dock #credits.credits-closed{width:fit-content}
@@ -436,3 +445,99 @@ body:has(#settings-panel[data-flyer-view]:not([hidden])) #home-btn{visibility:hi
 
 /* The shortcuts live in the help panel (H); the strip under the view is gone. */
 body #keys{display:none!important}
+@media(pointer:coarse){
+ body #gear-badge{min-height:44px;display:grid;place-items:center;white-space:nowrap}
+ body #help-panel button.close-circle{min-width:44px;min-height:44px}
+ #help-panel .first-actions{display:flex;gap:9px;clear:both;margin:0 0 8px}
+ #help-panel .first-actions button{flex:1;min-height:46px;font-size:15px}
+ #help-panel #first-trip{background:var(--sand);color:var(--coal);font-weight:600}
+ body #help-panel p.flight-primer{clear:both;font-size:15px;line-height:1.8}
+ #help-panel summary,#settings-panel .flight-help-again{min-height:44px;padding:0 10px;line-height:44px;color:var(--gold);cursor:pointer}
+ #help-panel summary{border-top:1px solid var(--rule)}
+}
+body #find-panel #find-unvisited{min-height:44px;margin-top:6px;padding-inline:14px;color:var(--gold)}
+body #find-panel #find-unvisited[aria-pressed=true]{background:var(--active)}
+body #find-panel .find-row [aria-current=location] small{color:var(--gold)}
+body #find-panel .find-row [aria-current=location] .local-note{display:block;white-space:pre-line;margin-top:4px;color:var(--ink);font-size:13px;line-height:1.7}
+@media(pointer:coarse){
+ body :is(#find-panel,#city-tour-panel).panel :is(button,select),
+ body #find-panel :is(#find-layers button,#sight-origin,#address-near button,#address-go){
+  min-height:44px;min-width:44px
+ }
+ body #find-panel .find-row :is(.find-open,.find-pm){width:44px;min-height:44px}
+ body #find-panel :is(.find-name,.sight-name,.explore-tabs button,.sight-actions button),
+ body #city-tour-results button{overflow-wrap:anywhere;white-space:normal}
+ body #find-panel .sight-actions{flex-wrap:wrap}
+ body #find-panel .sight-extra .sight-actions button{flex-basis:68px}
+ body #find-panel .sight-card button.sight-name{min-width:44px}
+}
+body #find-panel #sight-results .nearby-trip{
+ width:100%;min-height:46px;white-space:normal;overflow-wrap:anywhere;line-height:1.6;
+ text-align:start;background:var(--active);color:var(--gold);border-color:var(--rule);padding:9px 12px
+}
+@media(pointer:coarse){
+ body #find-panel #sight-results .sight-row button:not(.sight-name){min-height:44px;min-width:44px}
+}
+/* A single top row, including in a short landscape viewport. */
+body.dev-phone #hud-dock{max-height:max(56px,calc(100dvh - 242px - env(safe-area-inset-top) - var(--foot)))}
+body.dev-phone #hud-dock #tools{box-sizing:border-box;flex-wrap:nowrap}
+body.dev-phone #hud-dock #tools button{min-height:44px;min-width:44px}
+body.dev-phone #hud-dock #tools #settings-button{flex-basis:44px}
+body.dev-phone #hud-dock #tools [data-part=t-flyer] span,
+body.dev-phone #hud-dock #phone-tools .tool-action span{display:block}
+body.dev-phone #hud-dock #tools #phone-more{flex:1 0 54px;min-height:44px;font:500 13px var(--ui);padding:4px}
+body.dev-phone #phone-more[aria-expanded=true]{color:var(--sand);background:var(--active)}
+body.dev-phone #hud-dock #phone-tools{
+ position:fixed;z-index:14;top:calc(72px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);
+ display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:9px;
+ width:min(360px,calc(100vw - 22px - 2 * var(--edge-inset)));box-sizing:border-box;
+ max-height:calc(100dvh - 310px - env(safe-area-inset-top) - var(--foot));overflow:auto;
+ background:var(--surface);border:1px solid var(--edge);border-radius:16px;box-shadow:var(--shadow)
+}
+body.dev-phone #hud-dock #phone-tools button.tool-action{min-width:44px;min-height:46px;font-size:13px;background:var(--wash)}
+body.dev-phone #hud-dock #phone-tools button.tool-action[aria-pressed=true]{background:var(--active)}
+body.dev-phone:has(#phone-tools:not([hidden])) #nav-dock{visibility:hidden}
+@media(orientation:landscape){
+ body.dev-phone #hud-dock #phone-tools{
+  width:min(360px,calc(100vw - 284px - 2 * var(--edge-inset)));
+  max-height:calc(100dvh - 148px - env(safe-area-inset-top) - var(--foot))
+ }
+}
+/* Keep the two thumb zones fixed as guidance opens, wraps or closes. */
+body.dev-phone{
+ --foot:env(safe-area-inset-bottom,0px);
+ --guide-bottom:calc(var(--foot) + 236px);
+ --edge-inset:max(env(safe-area-inset-left),env(safe-area-inset-right));
+}
+body.dev-phone #joystick{left:calc(20px + env(safe-area-inset-left));bottom:calc(64px + var(--foot))}
+body.dev-phone #gear-badge{left:calc(27px + env(safe-area-inset-left));bottom:calc(184px + var(--foot))}
+body.dev-phone #lift{right:calc(18px + env(safe-area-inset-right));bottom:calc(64px + var(--foot));gap:32px}
+body.dev-phone #lift-height{
+ position:absolute;top:50%;right:-8px;transform:translateY(-50%);min-width:80px;text-align:center;
+ box-sizing:border-box;white-space:nowrap;border-radius:13px;pointer-events:none;
+ font:550 12px/24px var(--ui);padding-inline:6px;background:var(--surface);color:var(--sand);
+}
+@media(prefers-reduced-motion:no-preference){
+ body.dev-phone:not(.reduce-motion) #lift-height:not([hidden]){animation:appear .1s ease-out}
+}
+body.dev-phone #nav-dock{
+ bottom:var(--guide-bottom)!important;width:min(440px,calc(100vw - 20px - 2 * var(--edge-inset)));
+ max-height:calc(100dvh - var(--guide-bottom) - env(safe-area-inset-top) - 100px);
+ overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;
+}
+body.dev-phone #nav-dock>.box{flex-shrink:0;box-sizing:border-box}
+body.dev-phone #nav-dock .nav-box{padding:5px 7px;gap:4px}
+body.dev-phone #nav-dock .nav-box button,body.dev-phone #nav-dock .tour-list button,
+body.dev-phone #nav-dock .tour-text[role=button]{min-width:44px;min-height:44px}
+body.dev-phone #nav-dock .tour-text[role=button]{display:flex;align-items:center}
+body.dev-phone #nav-dock .nav-box>span:not(.nav-arrow){flex:1 1 90px;overflow-wrap:anywhere}
+@media(orientation:landscape){
+ body.dev-phone{--guide-bottom:calc(12px + var(--foot))}
+ body.dev-phone:has(#attack-hud:not([hidden])){--guide-bottom:calc(70px + var(--foot))}
+ body.dev-phone #nav-dock{width:min(440px,calc(100vw - 284px - 2 * var(--edge-inset)));max-width:none}
+}
+
+/* F39 browser review: whole words in the phone toolbar; map notices never cover the first-flight help */
+body.dev-phone #tools button{white-space:nowrap}
+@media (orientation:portrait){body.dev-phone #tools{gap:2px}body.dev-phone #tools #flyer-button,body.dev-phone #tools #phone-more{padding-inline:7px;flex:0 0 auto;width:auto}}
+body.dev-phone:has(#help-panel:not([hidden])) #notice-stack{top:auto;bottom:calc(12px + env(safe-area-inset-bottom))}

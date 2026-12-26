@@ -39,6 +39,41 @@
   decorate(b);
   if(dynamic.has(b.dataset.part))new MutationObserver(()=>decorate(b)).observe(b,{childList:true});
  }
+ // Keep the original buttons and their saved visibility, including fullscreen's
+ // direct user gesture. Only the phone groups secondary actions.
+ if(DEVICE==='phone'){
+  const tools=$('tools'),more=document.createElement('button'),tray=document.createElement('div');
+  more.id='phone-more';more.textContent='أدوات';more.type='button';
+  tray.id='phone-tools';more.setAttribute('aria-controls',tray.id);
+  const setOpen=open=>{tray.hidden=!open;more.setAttribute('aria-expanded',String(open));};
+  setOpen(false);
+  for(const b of tools.querySelectorAll('button[data-part],#attack-mend')){
+   if(b.dataset.part!=='t-search'&&b.dataset.part!=='t-flyer')tray.append(b);
+  }
+  tools.insertBefore(more,$('settings-button'));tools.append(tray);
+  const refresh=()=>{
+   more.hidden=![...tray.children].some(b=>!b.hidden&&(!b.dataset.part||screenParts[b.dataset.part]));
+   if(more.hidden)setOpen(false);
+  };
+  refresh();
+  $('settings-panel').addEventListener('input',refresh);
+  if($('attack-mend'))new MutationObserver(refresh).observe($('attack-mend'),{attributes:true,attributeFilter:['hidden']});
+  more.onclick=()=>setOpen(tray.hidden);
+  tray.addEventListener('click',e=>{
+   if(!e.target.closest('button'))return;
+   const restore=tray.contains(document.activeElement);
+   setOpen(false);
+   if(restore)more.focus({preventScroll:true});
+  });
+  document.addEventListener('pointerdown',e=>{
+   if(!tray.hidden&&!more.contains(e.target)&&!tray.contains(e.target))setOpen(false);
+  },true);
+  document.addEventListener('keydown',e=>{
+   if(e.key==='Escape'&&!tray.hidden){setOpen(false);more.focus();}
+  });
+  addEventListener('orientationchange',()=>setOpen(false));
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)setOpen(false);});
+ }
  const keys=$('keys'),help=document.createElement('details'),title=document.createElement('summary'),copy=document.createElement('div');
  title.textContent='اختصارات الطيران';copy.append(...keys.childNodes);
  help.append(title,copy);keys.append(help);
@@ -56,6 +91,18 @@
   const sub=document.createElement('small');
   sub.textContent='فوق الدول';name.after(sub);
   if(!recoveredFromCrash)cta.textContent='ابدأ الاستكشاف';
+ }
+ if(coarse){
+  const panel=$('help-panel'),long=document.createElement('details'),summary=document.createElement('summary');
+  summary.textContent='كل التعليمات والاختصارات';long.append(summary,...panel.querySelectorAll(':scope > p'));
+  const intro=document.createElement('p'),actions=document.createElement('div'),free=document.createElement('button');
+  intro.className='flight-primer';
+  actions.className='first-actions';free.textContent='بطير لحالي';free.onclick=()=>closePanels();
+  actions.append($('first-trip'),free);panel.append(intro,actions,long);refreshTouchPrimer();
+  const again=document.createElement('button');again.textContent='كيف بطير؟';again.onclick=openHelp;
+  again.className='flight-help-again';$('sensitivity').closest('.set-group')?.append(again);
+  if(cover)cover.addEventListener('click',enableTouchPrimer,{once:true});
+  else enableTouchPrimer();
  }
  for(const b of document.querySelectorAll('.panel [data-close]')){
   b.title=b.textContent;
@@ -98,7 +145,7 @@
  });
  const gear=document.getElementById('gear-badge');
  gear?.setAttribute('tabindex','0');
- gear?.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();gear.click();}});
+ gear?.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();if(!e.repeat)gear.click();}});
  // Font availability can change text extents even without a viewport resize.
  document.fonts?.ready.then(()=>{
   if(typeof PLACES!=='undefined')for(const L of PLACES)L.textWidth=0;

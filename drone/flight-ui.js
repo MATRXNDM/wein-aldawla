@@ -44,13 +44,20 @@ const touchResets = [];
 // stick speed gear 1-3 (two quick taps on the stick's middle; used by flight.js moveBoost)
 let touchGear=(()=>{try{const g=parseInt(localStorage.getItem('drone-gear'),10);return g>=1&&g<=3?g:1;}catch(_){return 1;}})();
 const GEAR_SPEED=[0,1,2,6];
-function resetInput() { touchResets.forEach(reset => reset()); keys.clear(); boost.clear(); lastTap.clear(); syncBoostBadge(); touch.f = touch.s = touch.u = 0; vel.f = vel.s = vel.u = 0; $('stick').style.transform = ''; }
+function resetInput() {
+  touchResets.forEach(reset=>reset());
+  keys.clear();boost.clear();lastTap.clear();syncBoostBadge();
+  touch.f=touch.s=touch.u=0;vel.f=vel.s=vel.u=0;
+  if(typeof flyTurn==='number')flyTurn=0;
+  $('stick').style.transform='';
+}
 let panelReturnFocus = null;
 function closePanels(restore = true) {
   const wasOpen = panelOpen();
   panelIds.forEach(id => $(id).hidden = true);
   if (restore && wasOpen) {
-    const target = panelReturnFocus; panelReturnFocus = null;
+    let target = panelReturnFocus; panelReturnFocus = null;
+    if(target?.closest?.('#phone-tools'))target=document.getElementById('phone-more');
     if (target?.isConnected && target.matches('button,input,select,textarea,a[href],[tabindex]') && target.getClientRects().length) target.focus();
     else $('teleport-button').focus();
   }
@@ -99,6 +106,7 @@ function flyTo(target) {
   if (!target || !Number.isFinite(target.lon) || !Number.isFinite(target.lat) || !Number.isFinite(target.h) ||
       Math.abs(target.lon)>180 || Math.abs(target.lat)>90 || target.h<25 || target.h>3000000) return false;
   closePanels(); document.exitPointerLock?.(); resetInput();
+  if(typeof resetGuideTrack==='function')resetGuideTrack();
   if(typeof clearMapFrame==='function')clearMapFrame();
   const from = {...st}; from.heading = Math.atan2(Math.sin(st.heading),Math.cos(st.heading));
   const distance=typeof greatCircle==='function'?greatCircle([from.lon,from.lat],[target.lon,target.lat]).km:0;
@@ -206,23 +214,35 @@ function sampleGroundHeight(now){
 }
 // World small map (owner's request): with no ticked country on the small map, show the world's coasts and borders
 // around the drone (world-mini.json from make-world-mini.mjs), the drone in the middle.
-let worldMini=null,worldMiniAsked=false;
+let worldMini=null,worldMiniAsked=false,worldMiniRetryAt=0,worldMiniDelay=5000;
 function worldMiniPaths(){
+  if(!worldMiniAsked&&performance.now()<worldMiniRetryAt)return;
   if(!worldMiniAsked){worldMiniAsked=true;fetch('world-mini.json').then(r=>{if(!r.ok)throw Error(r.status);return r.json();}).then(j=>{
     const lines=new Path2D(),land=new Path2D();
     const add=(path,a,close)=>{for(let i=0;i<a.length;i+=2){if(i&&Math.abs(a[i]-a[i-2])>180)path.moveTo(a[i],a[i+1]);else if(i)path.lineTo(a[i],a[i+1]);else path.moveTo(a[i],a[i+1]);}if(close)path.closePath();};
     for(const a of j.land)add(land,a,true);for(const a of j.lines)add(lines,a,false);
     worldMini={lines,land};uiTime=-Infinity;
-  }).catch(()=>{worldMiniAsked=false;});}
-  return worldMini;
+  }).catch(()=>{
+    worldMiniAsked=false;
+    worldMiniRetryAt=performance.now()+worldMiniDelay;
+    worldMiniDelay=Math.min(60000,worldMiniDelay*2);
+  });}
 }
 const WORLD_MINI_SPAN=30;   // degrees of latitude across the small map
+let miniProjection=null;
 function drawWorldMini(ctx){
-  const w=worldMiniPaths();if(!w)return;
-  const scale=360/WORLD_MINI_SPAN,cos=Math.max(.2,Math.cos(st.lat*Math.PI/180));
-  const m=new DOMMatrix([cos*scale,0,0,-scale,180-st.lon*cos*scale,180+st.lat*scale]);
-  const land=new Path2D(),lines=new Path2D();land.addPath(w.land,m);lines.addPath(w.lines,m);
-  ctx.fillStyle='#51675f';ctx.fill(land,'evenodd');ctx.strokeStyle='#e7dfcaad';ctx.lineWidth=1.9;ctx.stroke(lines);
+  const w=worldMini;if(!w)return;
+  const scale=360/WORLD_MINI_SPAN,xScale=scale*Math.max(.2,Math.cos(st.lat*Math.PI/180));
+  // Turns and east/west motion only move the canvas. Keep line widths in map pixels.
+  if(!miniProjection||miniProjection.xScale!==xScale){
+    const matrix=new DOMMatrix([xScale,0,0,-scale,0,0]);
+    const land=new Path2D(),lines=new Path2D();
+    land.addPath(w.land,matrix);lines.addPath(w.lines,matrix);
+    miniProjection={xScale,land,lines};
+  }
+  ctx.translate(180-st.lon*xScale,180+st.lat*scale);
+  ctx.fillStyle='#51675f';ctx.fill(miniProjection.land,'evenodd');
+  ctx.strokeStyle='#e7dfcaad';ctx.lineWidth=1.9;ctx.stroke(miniProjection.lines);
 }
 let lastMiniView = null;
 // Read settings rather than layout (offsetParent forces a synchronous reflow
@@ -233,17 +253,20 @@ function showsFlightPart(part) {
 }
 function drawMinimap(force) {
   if (!showsFlightPart('minimap')) {
-    lastMiniView=null;
+    lastMiniView=miniProjection=null;
     return;
   }
   const canvas = $('minimap');
   const worldMode = !mapProject || prefs.governorateLayer === false || (miniPaths.length > 0 && !miniPaths.some(p => countrySelected(p.f.properties.iso)));
+  // Retry only on a visible map tick. An unchanged placeholder needs no repaint.
+  if(worldMode&&!worldMini)worldMiniPaths();
+  if(!worldMode)miniProjection=null;
   // The canvas keeps its pixels when hovering. The only change to the visited set
   // during play is a new visit. New country paths and world data have new identities.
   const view = [st.lon,st.lat,st.heading,prefs.mapRotate,prefs.mapScale,canvas.width,canvas.height,
     worldMode,worldMode ? worldMini : miniPaths,here.reg,visitedRegions.size];
   if (!force && lastMiniView && view.every((value,i)=>value===lastMiniView[i])) return;
-  lastMiniView = worldMode && !worldMini ? null : view;
+  lastMiniView = view;
   const ctx = canvas.getContext('2d');
   ctx.setTransform(canvas.width/360,0,0,canvas.height/360,0,0); ctx.clearRect(0,0,360,360);
   const mapAngle = prefs.mapRotate ? -st.heading : 0, mapFit = prefs.mapRotate ? Math.SQRT1_2 : 1;
@@ -276,6 +299,24 @@ function drawMinimap(force) {
     ctx.textAlign='left';ctx.font='20px Alexandria,system-ui';ctx.fillStyle='#eee7d9';ctx.fillText(km.toLocaleString('ar')+' كم تقريباً',20,329);
   }
 }
+// Only a current, measured surface can back the lift hint. Never cast another ray.
+let liftHint=null,liftReading=-1,liftNumbers=null;
+function refreshLiftHint(now,clear=false){
+  if(!liftHint)return;
+  const held=keys.has('TouchRise')||keys.has('TouchFall');
+  if(!held&&liftReading===-1)return;
+  const height=st.h-groundSampleValue;
+  const valid=held&&!clear&&!flight&&!document.hidden&&!panelOpen()&&!photoMode&&
+    !showsFlightPart('altimeter')&&!showsFlightPart('hud')&&
+    Number.isFinite(groundSampleValue)&&now-groundSampleTime<=400&&height>=0;
+  const metres=valid?Math.round(height):-1;
+  if(metres===liftReading)return;
+  liftReading=metres;liftHint.hidden=metres<0;
+  if(metres>=0){
+    liftNumbers??=new Intl.NumberFormat('ar',{maximumFractionDigits:1});
+    liftHint.textContent='≈ '+(metres>=10000?liftNumbers.format(metres/1000)+' كم':liftNumbers.format(metres)+' م');
+  }
+}
 function updateNavigation(now) {
   if (document.hidden) return;
   if (now-uiTime < 200) return;
@@ -291,9 +332,16 @@ function updateNavigation(now) {
     if ($('coordinates').value!==value) $('coordinates').value=value;
   }
   const shadow = $('shadow');
+  // The interpolator hides the shadow. Sampling here would undo the long-hop
+  // terrain guard in flight.js and spend time probing cities we fly over.
+  if (typeof flight!=='undefined' && flight) {
+    if(shadow.style.display!=='none')shadow.style.display='none';
+    return;
+  }
   // Never project a guessed ground height: hide the shadow until a tile supplies it.
   const g = sampleGroundHeight(now);
-  if (!Number.isFinite(g) || g < -450 || g > 9000 || st.h-g >= 600 || st.h-g < 0 || flight) { shadow.style.display='none'; return; }
+  if(liftHint)refreshLiftHint(now);
+  if (!Number.isFinite(g) || g < -450 || g > 9000 || st.h-g >= 600 || st.h-g < 0) { if(shadow.style.display!=='none')shadow.style.display='none'; return; }
   const pos = Cesium.Cartesian3.fromDegrees(st.lon,st.lat,g+.5,undefined,shadowScratch.pos);
   const delta = Cesium.Cartesian3.subtract(pos,viewer.camera.positionWC,shadowScratch.delta);
   const screen = Cesium.Cartesian3.dot(delta,viewer.camera.directionWC)>0 && toWin(scene,pos,shadowScratch.screen);
@@ -304,42 +352,86 @@ function updateNavigation(now) {
 if (coarse) {
   function bindDrag(el,move,end,control) {
     let id = null;
-    el.addEventListener('pointerdown',e => { if (id !== null || document.hidden || photoMode || panelOpen() || flight) return; e.preventDefault(); id=e.pointerId;el.setPointerCapture(id);if(control)pressMovement(control);move(e,true); });
+    el.addEventListener('pointerdown',e => {
+      if(id!==null||document.hidden||photoMode||panelOpen()||flight)return;
+      e.preventDefault();
+      try{el.setPointerCapture(e.pointerId);}catch(_){end(null);return;}
+      id=e.pointerId;if(control)pressMovement(control);move(e,true);
+    });
     el.addEventListener('pointermove',e => { if(e.pointerId===id) move(e,false); });
-    const finish = e => { if(e.pointerId===id) { id=null;if(control)releaseMovement(control,e.type !== 'pointerup');end(); } };
-    touchResets.push(() => { const old=id; id=null; if(old !== null && el.hasPointerCapture(old))el.releasePointerCapture(old); end(); });
+    const finish = e => { if(e.pointerId===id) { id=null;if(control)releaseMovement(control,e.type !== 'pointerup');end(e.type==='pointerup'?e:null); } };
+    touchResets.push(() => { const old=id; id=null; if(old !== null && el.hasPointerCapture(old))el.releasePointerCapture(old); end(null); });
     for(const event of ['pointerup','pointercancel','lostpointercapture']) el.addEventListener(event,finish);
   }
   // Speed gear (owner, 11 Dec): two quick taps on the middle of the stick switch 1 → 2 → 3 → 1; the badge beside the
   // stick (#gear-badge) shows it. Gear 2 doubles the stick's speed, gear 3 is the ×6 speed (flight.js, moveBoost).
-  let tapStart=0,tapMoved=false,lastGearTap=0;
-  const showGear=()=>{const el=$('gear-badge');if(el)el.textContent='سرعة '+touchGear+' ⇡';};showGear();
-  const nextGear=()=>{touchGear=touchGear%3+1;showGear();try{localStorage.setItem('drone-gear',String(touchGear));}catch(_){}if(typeof toast==='function')toast('سرعة '+touchGear);};
+  let tapStart=-Infinity,lastGearTap=-Infinity,downX,downY,stickX,stickY;
+  const showGear=()=>{const el=$('gear-badge');if(el)el.textContent='سرعة \u2066×'+'٠١٢٣٤٥٦'[GEAR_SPEED[touchGear]]+'\u2069';};showGear();
+  const nextGear=()=>{
+    lastGearTap=tapStart=-Infinity;lastTap.delete('TouchMove');
+    touchGear=touchGear%3+1;showGear();
+    try{localStorage.setItem('drone-gear',String(touchGear));}catch(_){}
+  };
   $('gear-badge')?.addEventListener('click',nextGear);   // the badge itself is a button too (owner, 11 Dec)
   bindDrag($('joystick'),(e,first) => {
-    const b=$('joystick').getBoundingClientRect();let x=(e.clientX-b.left-b.width/2)/40,y=(e.clientY-b.top-b.height/2)/40;
-    if(first){tapStart=Math.hypot(x,y)*40<b.width*.3?performance.now():0;tapMoved=false;}else if(Math.hypot(x,y)>.5)tapMoved=true;
-    const length=Math.max(1,Math.hypot(x,y));x/=length;y/=length;touch.s=x;touch.f=-y;$('stick').style.transform=`translate(${x*36}px,${y*36}px)`;
-  },()=>{
+    if(first){
+      const b=$('joystick').getBoundingClientRect();stickX=b.left+b.width/2;stickY=b.top+b.height/2;
+      downX=e.clientX;downY=e.clientY;
+      tapStart=Math.hypot(downX-stickX,downY-stickY)<=22?performance.now():-Infinity;
+    }
+    const dx=e.clientX-stickX,dy=e.clientY-stickY;
+    if(Math.hypot(e.clientX-downX,e.clientY-downY)>10)tapStart=-Infinity;
+    // Filter a resting thumb radially. Keep the original full throw and diagonal.
+    const distance=Math.hypot(dx,dy);
+    if(distance<=3){
+      touch.s=touch.f=0;$('stick').style.transform='';return;
+    }
+    const scale=Math.min(1,(distance-3)/37)/distance;
+    touch.s=dx*scale;touch.f=-dy*scale;
+    $('stick').style.transform=`translate(${touch.s*36}px,${-touch.f*36}px)`;
+  },e=>{
     touch.s=touch.f=0;$('stick').style.transform='';
-    const now=performance.now(),tap=tapStart&&!tapMoved&&now-tapStart<300;tapStart=0;
-    if(!tap)return;
-    if(now-lastGearTap<450){lastGearTap=0;nextGear();}
-    else lastGearTap=now;
+    const now=performance.now(),tap=e&&now-tapStart<300&&Math.hypot(e.clientX-downX,e.clientY-downY)<=10;
+    tapStart=-Infinity;
+    if(!tap){lastGearTap=-Infinity;return;}
+    if(now-lastGearTap<450)nextGear();
+    else {
+      // A centre tap belongs to the gear gesture, never to a directional boost.
+      lastTap.delete('TouchMove');lastGearTap=now;
+    }
   },'TouchMove');
   // Look around: drag anywhere on the 3D view (owner's request: no separate «اسحب لتلفّ» box). One finger only; the
   // joystick and the arrows capture their own touches, so they never turn the camera.
   let lookId=null,lx=0,ly=0;
   const view=$('c');view.style.touchAction='none';
-  view.addEventListener('pointerdown',e=>{if(lookId!==null||e.pointerType==='mouse'||photoMode||panelOpen()||flight)return;lookId=e.pointerId;lx=e.clientX;ly=e.clientY;try{view.setPointerCapture(lookId);}catch(_){}});
+  view.addEventListener('pointerdown',e=>{
+   if(lookId!==null||e.pointerType==='mouse'||document.hidden||photoMode||panelOpen()||flight)return;
+   // Capture can fail when the OS has already taken this contact. Leave the next drag free.
+   try{view.setPointerCapture(e.pointerId);}catch(_){return;}
+   lookId=e.pointerId;lx=e.clientX;ly=e.clientY;
+  });
   view.addEventListener('pointermove',e=>{
    if(e.pointerId!==lookId)return;
    if(!flight&&!panelOpen()){st.heading+=(e.clientX-lx)*.006*prefs.sensitivity;st.look=Math.max(LOOK_DOWN,Math.min(LOOK_UP,st.look-(e.clientY-ly)*.006*prefs.sensitivity));aim.heading=st.heading;aim.look=st.look;}
    lx=e.clientX;ly=e.clientY;
   });
   for(const event of ['pointerup','pointercancel','lostpointercapture'])view.addEventListener(event,e=>{if(e.pointerId===lookId)lookId=null;});
-  touchResets.push(()=>{lookId=null;});
-  bindDrag($('touch-rise'),()=>{},()=>{},'TouchRise');bindDrag($('touch-fall'),()=>{},()=>{},'TouchFall');
-  addEventListener('blur',resetInput);
-  document.addEventListener('visibilitychange',()=>{if(document.hidden)resetInput();});
+  touchResets.push(()=>{
+    const old=lookId;lookId=null;
+    if(old!==null&&view.hasPointerCapture?.(old))view.releasePointerCapture(old);
+  });
+  const liftDown=(_,first)=>{if(first&&typeof DEVICE!=='undefined'&&DEVICE==='phone'){
+    if(!liftHint){
+      liftHint=document.createElement('span');liftHint.id='lift-height';liftHint.hidden=true;
+      liftHint.setAttribute('aria-label','الارتفاع التقريبي فوق الأرض');$('lift').append(liftHint);
+    }
+    refreshLiftHint(performance.now());
+  }};
+  const liftUp=e=>{if(typeof liftHint!=='undefined'&&liftHint)refreshLiftHint(performance.now(),!e);};
+  bindDrag($('touch-rise'),liftDown,liftUp,'TouchRise');bindDrag($('touch-fall'),liftDown,liftUp,'TouchFall');
+  // Rotation moves the stick's centre. Ignore moves from the old contacts until
+  // fingers land again, without cancelling the player's guide or changing gear.
+  // flight.js already calls resetInput on blur and when the page is hidden.
+  addEventListener('orientationchange',resetInput);
+  if(typeof matchMedia==='function')matchMedia('(orientation:portrait)').addEventListener?.('change',resetInput);
 }

@@ -4,9 +4,31 @@ function saveFlightPrefs() {
 }
 function openHelp() {
   togglePanel('help-panel');
-  if (!$('help-panel').hidden) { prefs.helpSeen = true; saveFlightPrefs(); }
+  if (!$('help-panel').hidden) { refreshTouchPrimer(); prefs.helpSeen = true; saveFlightPrefs(); }
 }
-function showFirstHelp() { if (!prefs.helpSeen && !prefs.hideAll && !panelOpen()) openHelp(); }
+function refreshTouchPrimer(){
+  if(typeof coarse==='undefined'||!coarse||$('help-panel').hidden)return;
+  const intro=$('help-panel').querySelector('.flight-primer');
+  if(!intro)return;
+  // Match the current model, even when it finishes loading after the help opens.
+  const turns=(typeof flightRig!=='undefined'&&flightRig)||
+    (typeof flyerCur!=='undefined'&&flyerCur&&flyerCur.move!=='rotor');
+  intro.textContent=(turns?'حرّك العصا لقدّام لتطير، وعالجنب لتلفّ. فيك تلفّ كمان بسحب المنظر.':
+   'حرّك العصا لقدّام أو يمين وشمال. اسحب عالمنظر لتلفّ.')+
+   ' اطلع وانزل بالسهمين. بالمشوار، اتبع السهم.';
+}
+// Rendering the first tile and dismissing the phone cover can happen in either
+// order. A background reload before that tap must not consume the tutorial.
+let firstTileShown=false,primerReady=false;
+function showFirstHelp() {
+  firstTileShown=true;
+  if(typeof coarse!=='undefined'&&coarse&&!primerReady)return;
+  if(!prefs.helpSeen&&!prefs.hideAll&&!panelOpen())openHelp();
+}
+function enableTouchPrimer(){
+  primerReady=true;
+  if(firstTileShown)showFirstHelp();
+}
 let cameraMode = 0, cameraRange = null, cameraPitch = st.look;
 // A country can be wider than the view at the drone's altitude ceiling.
 // Pull back only the camera for this framing. Keep the manual flying limits.
