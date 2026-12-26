@@ -300,6 +300,22 @@ const AttackWorld = (() => {
     }
     casingsUsed++;body.show=true;M.clone(matrix,body.modelMatrix);
   }
+  // The jet's missile, 4 m long, nose along +x. Pooled like the bomb.
+  const rockets=[];let rocketsUsed=0;
+  function rocket(matrix){
+    let body=rockets[rocketsUsed];
+    if(!body){
+      const m=mesh(),white=[226,228,224],dark=[66,70,72],red=[196,48,34],grey=[150,154,154];
+      m.turn([[2,.01,dark],[1.8,.1,dark],[1.55,.17,white],[.9,.19,red],[.75,.19,white],[-1.5,.19,grey],[-1.9,.17,dark],[-2,.02,dark]],touch?10:16);
+      for(let i=0;i<4;i++){
+        const a=i*Math.PI/2+Math.PI/4,c=Math.cos(a),n=Math.sin(a),p=(x,r)=>[x,c*r,n*r];
+        m.tri(p(-1.2,.18),p(-1.75,.62),p(-2,.62),grey,.9+.2*n);m.tri(p(-1.2,.18),p(-2,.62),p(-2,.17),grey,.9+.2*n);
+        m.tri(p(.55,.18),p(.2,.46),p(.05,.18),grey,.9+.2*n);
+      }
+      rockets.push(body=m.primitive(M.clone(matrix)));
+    }
+    rocketsUsed++;body.show=true;M.clone(matrix,body.modelMatrix);
+  }
   const cars=[],displayed=new Map(),fires=[],shown=[];
   let current=null,refresh=0,revision=-1,basisHere=null,compiled=false;
   function car(basis){
@@ -485,6 +501,8 @@ const AttackWorld = (() => {
   function endFrame(){
     for(let i=casingsUsed;i<casings.length;i++)casings[i].show=false;
     casingsUsed=0;
+    for(let i=rocketsUsed;i<rockets.length;i++)rockets[i].show=false;
+    rocketsUsed=0;
     for(const pool of allPools){
       for(let i=pool.used;i<pool.previous;i++)pool.items[i].show=false;
       pool.previous=pool.used;pool.used=0;
@@ -595,5 +613,5 @@ const AttackWorld = (() => {
     const r=Math.max(...inside.map(c=>Math.hypot(c[0]*step-x,c[1]*step-y)))+step*.6;
     return {...R.offset(p,x,y),r};
   }
-  return {extent,burning:()=>nukeViews.filter(v=>v.heat>0).sort((a,b)=>b.heat-a.heat),solid,strike,get coarse(){return hitError;},expect,detonate,cloud,casing,aim,world,geo,groundPoint,surface,height,at,frame,update,burn,clear,prepare,sprite,endFrame,touch};
+  return {extent,burning:()=>nukeViews.filter(v=>v.heat>0).sort((a,b)=>b.heat-a.heat),solid,strike,get coarse(){return hitError;},expect,detonate,cloud,casing,rocket,aim,world,geo,groundPoint,surface,height,at,frame,update,burn,clear,prepare,sprite,endFrame,touch};
 })();

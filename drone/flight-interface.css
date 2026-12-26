@@ -489,17 +489,24 @@ body.dev-phone #hud-dock #tools #phone-more{flex:1 0 54px;min-height:44px;font:5
 body.dev-phone #phone-more[aria-expanded=true]{color:var(--sand);background:var(--active)}
 body.dev-phone #hud-dock #phone-tools{
  position:fixed;z-index:14;top:calc(72px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);
- display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:9px;
- width:min(360px,calc(100vw - 22px - 2 * var(--edge-inset)));box-sizing:border-box;
+ display:flex;flex-wrap:wrap;justify-content:center;gap:8px;padding:10px;
+ width:max-content;max-width:min(366px,calc(100vw - 22px - 2 * var(--edge-inset)));box-sizing:border-box;
  max-height:calc(100dvh - 310px - env(safe-area-inset-top) - var(--foot));overflow:auto;
  background:var(--surface);border:1px solid var(--edge);border-radius:16px;box-shadow:var(--shadow)
 }
-body.dev-phone #hud-dock #phone-tools button.tool-action{min-width:44px;min-height:46px;font-size:13px;background:var(--wash)}
+/* equal squares, icon above the name, however many tools are on (the home-screen app has three) */
+body.dev-phone #hud-dock #phone-tools button{
+ flex:0 0 78px;width:78px;height:72px;min-height:72px;margin:0;padding:6px 3px;box-sizing:border-box;
+ display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;
+ font-size:12px;line-height:1.35;white-space:normal;text-align:center;background:var(--wash)
+}
+body.dev-phone #hud-dock #phone-tools button[hidden]{display:none}
+body.dev-phone #hud-dock #phone-tools button svg{flex:none;width:22px;height:22px;margin:0}
 body.dev-phone #hud-dock #phone-tools button.tool-action[aria-pressed=true]{background:var(--active)}
 body.dev-phone:has(#phone-tools:not([hidden])) #nav-dock{visibility:hidden}
 @media(orientation:landscape){
  body.dev-phone #hud-dock #phone-tools{
-  width:min(360px,calc(100vw - 284px - 2 * var(--edge-inset)));
+  max-width:min(366px,calc(100vw - 284px - 2 * var(--edge-inset)));
   max-height:calc(100dvh - 148px - env(safe-area-inset-top) - var(--foot))
  }
 }
@@ -541,3 +548,20 @@ body.dev-phone #nav-dock .nav-box>span:not(.nav-arrow){flex:1 1 90px;overflow-wr
 body.dev-phone #tools button{white-space:nowrap}
 @media (orientation:portrait){body.dev-phone #tools{gap:2px}body.dev-phone #tools #flyer-button,body.dev-phone #tools #phone-more{padding-inline:7px;flex:0 0 auto;width:auto}}
 body.dev-phone:has(#help-panel:not([hidden])) #notice-stack{top:auto;bottom:calc(12px + env(safe-area-inset-bottom))}
+
+/* Map credits on touch screens: Google and Cesium must stay visible, but small, faint, out of the thumbs' way and not
+   tappable (a stray tap left the game). Their links open from settings > فحص الخريطة. */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body:is(.dev-phone,.dev-tablet) .cesium-widget-credits{
+ pointer-events:none!important;left:0;right:0;bottom:calc(env(safe-area-inset-bottom,0px) * .35 + 2px);padding:0;
+ display:flex;justify-content:center;align-items:center;gap:5px;white-space:nowrap;
+ font-size:8px!important;line-height:12px;opacity:.6
+}
+body:is(.dev-phone,.dev-tablet) .cesium-widget-credits *{pointer-events:none!important;font-size:8px!important;text-decoration:none!important}
+body:is(.dev-phone,.dev-tablet) .cesium-widget-credits img{height:11px!important;width:auto!important;vertical-align:middle}
+body.dev-phone #hud-dock #phone-tools :is(#attack-toggle,#attack-mend){white-space:pre-line;font:500 12px/1.45 var(--ui)}
+body.dev-phone #hud-dock #phone-tools #attack-toggle[aria-pressed=true]{background:#a12c23;color:#fff}
+body.dev-phone #attack-hud:not(.live) #attack-stop{display:none}
+body.dev-phone #attack-controls #attack-stop{background:#5b211c;border-color:#ff9c8688}
+/* Close button of the governorate card: stays in the corner while the card scrolls. */
+body #reg-card .card-close{float:left;position:sticky;top:0;z-index:1;width:44px;height:44px;min-width:44px;min-height:44px;margin:-6px 8px 2px -8px;padding:0;display:grid;place-items:center;font-size:24px;line-height:1;border-radius:12px;border:1px solid var(--edge);background:#ffffff14;color:var(--ink);cursor:pointer}

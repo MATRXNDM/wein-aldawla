@@ -13,9 +13,9 @@
    if(!r.ok)return;
    const v=String((await r.json()).v||'');
    if(!v||v===mine)return;
-   // already reloaded once for this version and still got the old page (stale cache): don't loop
-   const tried='game-update-tried-'+v;
-   try{if(sessionStorage.getItem(tried))return;sessionStorage.setItem(tried,'1');}catch(_){}
+   // This very address was already reloaded for this version and is still old (stale cache): don't loop. The home-screen
+   // icon reopens the plain address, whose cached page may be old again, so that one always gets another try (26 Dec).
+   if(new URL(location.href).searchParams.get('v')===v)return;
    update(v);return;
   }catch(_){}finally{busy=false;}
  }

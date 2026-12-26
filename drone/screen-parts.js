@@ -96,6 +96,18 @@ function applyScreenParts(){
  placeDock();
 }
 applyScreenParts();
+// iPhone home-screen app: after turning the phone sideways and back, iOS can keep the page shorter than the screen (a black
+// strip at the bottom). There the page fills the whole screen, so give it the screen's own height.
+if(DEVICE==='phone'&&navigator.standalone){
+ const fill=()=>{
+  const portrait=matchMedia('(orientation: portrait)').matches,a=screen.width,b=screen.height;
+  const full=portrait?Math.max(a,b):Math.min(a,b),short=full-innerHeight;
+  const h=short>0&&short<=100&&!document.activeElement?.matches?.('input,textarea')?full+'px':'';
+  for(const el of [document.documentElement,document.body,$('c')])if(el&&el.style.height!==h)el.style.height=h;
+ };
+ for(const ev of ['resize','orientationchange','pageshow'])addEventListener(ev,()=>{setTimeout(fill,80);setTimeout(fill,600);});
+ fill();
+}
 addEventListener('resize',()=>requestAnimationFrame(placeDock));
 addEventListener('orientationchange',()=>setTimeout(placeDock,300));
 setTimeout(placeDock,1500);
@@ -221,7 +233,10 @@ setTimeout(placeDock,1500);
  };
  diagBox.addEventListener('toggle',()=>{if(diagBox.open)pre.textContent=report();});
  copy.onclick=()=>{pre.textContent=report();navigator.clipboard?.writeText(pre.textContent).then(()=>{copy.textContent='انسخ ✓';setTimeout(()=>copy.textContent='انسخ التقرير',1500);}).catch(()=>{});};
- diagBox.append(meterRow,pre,copy);groups.push(diagBox);
+ // The map credits are not tappable on touch screens, so their source list opens from here.
+ const sources=document.createElement('button');sources.textContent='مصادر الخريطة';
+ sources.onclick=()=>{closePanels();document.querySelector('.cesium-credit-expand-link')?.click();};
+ diagBox.append(meterRow,pre,copy,sources);groups.push(diagBox);
  head.after(...groups);
  // Show the section names together so the device report stays reachable.
 }

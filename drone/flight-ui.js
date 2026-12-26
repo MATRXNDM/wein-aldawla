@@ -24,6 +24,9 @@ let cardRegion = null, cardFactLimit = 2;
 function renderRegionCard() {
   const box = $('reg-card'); box.replaceChildren();
   if (!cardRegion) return;
+  // Always closable by touch: opened from the menu the card has focus, so it does not time out by itself (owner, 26 Dec).
+  const close = document.createElement('button'); close.type = 'button'; close.className = 'card-close'; close.textContent = '×';
+  close.setAttribute('aria-label','سكّر المعلومات'); close.onclick = hideRegionCard; box.append(close);
   const p = cardRegion.properties, d = provinceData[p.key];
   const name = document.createElement('strong'); name.textContent = p.ar + (p.arMissing ? ' *' : ''); box.append(name);
   if (!d) return;
@@ -37,7 +40,8 @@ function showRegionCard(region = here.reg, factLimit = 2) {
   clearVisibleTimeout(cardTimer); renderRegionCard(); $('reg-card').hidden = !region;
   if (region) cardTimer = visibleTimeout(() => $('reg-card').hidden = true,8000);
 }
-function toggleInfo() { if ($('reg-card').hidden) showRegionCard(); else { clearVisibleTimeout(cardTimer); $('reg-card').hidden = true; } }
+function hideRegionCard() { clearVisibleTimeout(cardTimer); $('reg-card').hidden = true; }
+function toggleInfo() { if ($('reg-card').hidden) showRegionCard(); else hideRegionCard(); }
 const panelIds = ['teleport-panel','settings-panel','help-panel','search-panel','facility-panel'];
 function panelOpen() { for(const id of panelIds)if(!$(id).hidden)return true;return false; }
 const touchResets = [];

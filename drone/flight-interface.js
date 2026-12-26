@@ -47,7 +47,7 @@
   tray.id='phone-tools';more.setAttribute('aria-controls',tray.id);
   const setOpen=open=>{tray.hidden=!open;more.setAttribute('aria-expanded',String(open));};
   setOpen(false);
-  for(const b of tools.querySelectorAll('button[data-part],#attack-mend')){
+  for(const b of tools.querySelectorAll('button[data-part],#attack-toggle,#attack-mend')){
    if(b.dataset.part!=='t-search'&&b.dataset.part!=='t-flyer')tray.append(b);
   }
   tools.insertBefore(more,$('settings-button'));tools.append(tray);
@@ -57,7 +57,7 @@
   };
   refresh();
   $('settings-panel').addEventListener('input',refresh);
-  if($('attack-mend'))new MutationObserver(refresh).observe($('attack-mend'),{attributes:true,attributeFilter:['hidden']});
+  for(const id of ['attack-toggle','attack-mend'])if($(id))new MutationObserver(refresh).observe($(id),{attributes:true,attributeFilter:['hidden']});
   more.onclick=()=>setOpen(tray.hidden);
   tray.addEventListener('click',e=>{
    if(!e.target.closest('button'))return;

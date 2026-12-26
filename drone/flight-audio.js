@@ -8,7 +8,7 @@ const FlightAudio = (() => {
   soundInput.id='flight-effects'; soundInput.checked=soundOn=saved.effects!==false;
   const music=document.createElement('input'), musicLabel=document.createElement('label');
   music.id='flight-music'; music.type='checkbox'; music.checked=musicOn=saved.music===true;
-  musicLabel.append(music,' موسيقى الرحلة (أوتار وناي وإيقاع)');
+  musicLabel.append(music,' موسيقى الرحلة (هادية للاستكشاف)');
   box.id='flight-audio';
   const note=document.createElement('p');
   note.className='set-note';
@@ -135,11 +135,13 @@ const FlightAudio = (() => {
     g.gain.exponentialRampToValueAtTime(.0001,at+len);
     osc.connect(g);osc.start(at);osc.stop(at+len+.01);
   }
+  // The craft sits under the music as a soft hush (owner, 26 Dec: every motor was tiring). Weapons keep their own level.
+  const HUSH={rotor:.8,jet:.4,thrust:.45,flap:.62};
   function build(f) {
     const v=voice(fx,0);v.id=f.id;v.last=-1;v.hit=0;
     v.wind=layer(v,airBuffer(),680,'bandpass');
     v.low=layer(v,airBuffer(),155);
-    target(v.out.gain,1,.16);
+    target(v.out.gain,HUSH[f.move]||.5,.5);
     if(f.move==='flap') sample(wingURL).then(b=>{if(!v.dead)v.wings=b;});
     if(f.id==='mig23') sample(jetURL).then(b=>{
       if(!v.dead&&b)v.engine=layer(v,b,630);
@@ -196,10 +198,10 @@ const FlightAudio = (() => {
       const thrust=.12+.88*power;
       if(v.engine) {
         target(v.engine.volume,.039+.155*thrust+.023*up,.24);
-        target(v.engine.src.playbackRate,.79+.37*thrust+.048*up-.045*down,.33);
-        target(v.engine.fl.frequency,670+1730*thrust+275*load,.24);
+        target(v.engine.src.playbackRate,.72+.2*thrust+.03*up-.03*down,.5);
+        target(v.engine.fl.frequency,480+720*thrust+150*load,.3);
       }
-      target(v.low.volume,v.engine ? .065+.127*thrust : .21+.23*thrust,.21);
+      target(v.low.volume,v.engine ? .055+.08*thrust : .15+.15*thrust,.3);
       target(v.low.fl.frequency,140+176*thrust,.18);
     } else if (f.move==='thrust') {
       const drive=.067+.155*power+.06*up;
@@ -208,8 +210,9 @@ const FlightAudio = (() => {
       target(v.pulse.frequency,(12+power*9+up*3-down*6)*(f.tone||1));
       target(v.depth,drive*.33);
     } else if (f.move==='rotor') {
-      target(v.low.volume,.084+.09*power); target(v.low.fl.frequency,580+power*900);
-      target(v.pulse.frequency,(83+power*94)*(f.tone||1));target(v.depth,.065);
+      // Moving air instead of a buzz: a darker hush with a slow, shallow flutter.
+      target(v.low.volume,.075+.07*power,.3); target(v.low.fl.frequency,260+power*330,.3);
+      target(v.pulse.frequency,9+power*7,.3);target(v.depth,.008);
     } else {
       target(v.low.volume,.023+.045*power+.04*down+.016*onset);
     }
@@ -236,10 +239,9 @@ const FlightAudio = (() => {
     }
   }
 
-  // An original piece for the game: plucked strings, a string section, a reed flute
-  // and a frame drum. The file carries half a second of its own wrap at each end, so
+  // An original piece for the game (make-music.cjs): slow pads and a few felt-piano notes, no drums. The file carries half a second of its own wrap at each end, so
   // the loop points never touch the silence an MP3 encoder adds.
-  const musicURL='flyers/sounds/journey.mp3', LOOP=66.97673469387755, PAD=.5;
+  const musicURL='flyers/sounds/horizon.mp3', LOOP=64, PAD=.5;
   let song=null, tune=null, pending=false, retry=0, place=0;
   function stopMusic() {
     if(!ctx || !tune)return;
@@ -267,7 +269,7 @@ const FlightAudio = (() => {
     const volume=gain(score,0), src=ctx.createBufferSource();
     src.buffer=song;src.loop=true;src.loopStart=PAD;src.loopEnd=PAD+LOOP;
     src.connect(volume);src.onended=()=>{src.disconnect();volume.disconnect();};
-    src.start(ctx.currentTime,PAD+place);target(volume.gain,1.15,.5);
+    src.start(ctx.currentTime,PAD+place);target(volume.gain,.7,1.2);
     tune={src,volume,at:ctx.currentTime};
   }
   function combat(active) {
