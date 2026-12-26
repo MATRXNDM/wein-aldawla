@@ -7,10 +7,13 @@ try {
   for (const k of Object.keys(prefs)) {
     if (typeof prefs[k] === 'boolean' && typeof saved[k] === 'boolean') prefs[k] = saved[k];
   }
-  for (const [k,min,max] of [['sensitivity',.3,3],['speed',.5,3],['cameraDistance',.25,4]]) if (Number.isFinite(saved[k])) prefs[k] = Math.max(min,Math.min(max,saved[k]));
+  for (const [k,min,max] of [['sensitivity',.3,3],['speed',.5,3]]) if (Number.isFinite(saved[k])) prefs[k] = Math.max(min,Math.min(max,saved[k]));
 } catch (_) {}
 // Street names start off for everyone (owner, 25 Dec), also where an older version had saved them on.
 try { if (localStorage.getItem('drone-street-names') !== '2') { prefs.streetNames = false; const old = JSON.parse(localStorage.getItem('drone-prefs') || '{}'); old.streetNames = false; localStorage.setItem('drone-prefs',JSON.stringify(old)); localStorage.setItem('drone-street-names','2'); } } catch (_) {}
+// The wheel's camera distance is for this visit only: one stray scroll used to change the view for good, with nothing on
+// screen to undo it. Mouse direction and sensitivity go back to normal once (owner, 26 Dec: view and mouse were off).
+try { if (localStorage.getItem('drone-view-reset') !== '1') { prefs.invertMouseY = false; prefs.sensitivity = 1; const old = JSON.parse(localStorage.getItem('drone-prefs') || '{}'); old.invertMouseY = false; old.sensitivity = 1; localStorage.setItem('drone-prefs',JSON.stringify(old)); localStorage.setItem('drone-view-reset','1'); } } catch (_) {}
 const coarse = matchMedia('(pointer: coarse)').matches;
 const touch = { f:0, s:0, u:0 };
 const startPoint = {...st};
